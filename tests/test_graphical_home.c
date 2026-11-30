@@ -1616,6 +1616,39 @@ static void test_portable_details(const char *root) {
     stop_details_portable_metadata();
     free(frame);
 }
+#if defined(FROGUI_RA_V1)
+static void test_durable_gallery_and_home(const char *root) {
+    char path[MAX_PATH_LEN];
+    assert(snprintf(path, sizeof path, "%s/roms/FC/r36sx_achievement_lab.nes", root) < (int)sizeof path);
+    clear_ra_v1_game();
+    long long start = monotonic_ms();
+    assert(load_ra_v1_game(root, path, &details_achievements));
+    assert(details_v1_view.known && details_v1_view.unlocked == 2);
+    assert(details_ra_v1_diagnostic && details_v1_view.count == 6);
+    assert(details_v1_view.items[0].unlocked && details_v1_view.items[0].badge);
+    assert(!details_v1_view.items[2].unlocked && details_v1_view.items[2].badge);
+    long long elapsed = monotonic_ms() - start;
+    details_achievements_valid = true;
+    details_achievements_local = false;
+    details_achievement_index = 0;
+    free_thumbnail(&details_badge);
+    assert(load_bounded_png_thumbnail(details_v1_view.items[0].badge, &details_badge));
+    assert(details_badge.data);
+    uint16_t *frame = calloc((size_t)SCREEN_WIDTH * SCREEN_HEIGHT, sizeof *frame);
+    assert(frame);
+    start = monotonic_ms();
+    for (int i = 0; i < 30; ++i) render_enhanced_achievements(frame);
+    long long render = monotonic_ms() - start;
+    refresh_ra_v1_totals(root);
+    assert(ra_home_v1_test_count == 2 && ra_home_local_count == -1);
+    render_ra_home(frame);
+    free(frame);
+    printf("PASS durable gallery + Home actual render: entry=%lld ms, 30 renders=%lld ms, badge=%zu bytes\n",
+           elapsed, render, (size_t)details_badge.width * details_badge.height * 2);
+    free_thumbnail(&details_badge);
+    clear_ra_v1_game();
+}
+#endif
 
 int main(int argc, char **argv) {
     assert(argc == 2);
@@ -1871,5 +1904,9 @@ int main(int argc, char **argv) {
     test_enhanced_settings_integration();
     test_enhanced_collections(argv[1]);
     test_portable_details(argv[1]);
+#if defined(FROGUI_RA_V1)
+    const char *ra_root = getenv("FROGUI_RA_V1_TEST_SD");
+    if (ra_root) test_durable_gallery_and_home(ra_root);
+#endif
     return 0;
 }

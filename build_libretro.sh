@@ -73,15 +73,30 @@ LDFLAGS="-mips32r2 -mhard-float -mfp32 -EL -fPIC -shared -nostdlib -Wl,--no-unde
 
 LDLIBS="-lfreetype -lm -lc -ldl -lpthread -lstdc++ -lgcc -Wl,-Bstatic -lcrypto -Wl,-Bdynamic"
 
+# An integrated Enhanced build uses the matching PicoArch and rcheevos checkouts.
+RA_V1_SRCS=
+if [ -n "$RA_V1_PICOARCH" ] || [ -n "$RA_V1_RCHEEVOS" ]; then
+    : "${RA_V1_PICOARCH:?Set RA_V1_PICOARCH to the paired PicoArch checkout}"
+    : "${RA_V1_RCHEEVOS:?Set RA_V1_RCHEEVOS to pinned rcheevos v12.3.0}"
+    test -f "$RA_V1_PICOARCH/ra_v1_view.h"
+    test -f "$RA_V1_RCHEEVOS/include/rc_runtime_types.h"
+    CFLAGS="$CFLAGS -DFROGUI_RA_V1 -DRA_V1_FRONTEND -I$RA_V1_PICOARCH -I$RA_V1_RCHEEVOS/include"
+    RA_V1_SRCS="$RA_V1_PICOARCH/ra_v1_launch.c $RA_V1_PICOARCH/ra_v1_progress.c $RA_V1_PICOARCH/ra_v1_nes.c $RA_V1_PICOARCH/third-party/utf8proc/utf8proc.c $RA_V1_RCHEEVOS/src/rcheevos/*.c $RA_V1_RCHEEVOS/src/rc_compat.c $RA_V1_RCHEEVOS/src/rc_util.c $RA_V1_RCHEEVOS/src/rhash/md5.c"
+    LDLIBS="$SYSROOT/usr/lib/libcrypto.a -lpng16 -lz $LDLIBS"
+fi
+
 # Compile Application Objects
 APP_SRCS="frogui_libretro.c navigation_model.c ra_profile.c ra_game.c game_metadata.c filelist.c theme_resource.c render.c render_theme.c font.c recent_games.c theme.c theme_profile.c favorites.c banner.c backlight.c input.c core_override.c ext_filter.c screenshot.c common/i18n.c"
 OBJS=""
 
-for src in $APP_SRCS; do
+for src in $APP_SRCS $RA_V1_SRCS; do
     base="$(basename "${src%.c}")"
     obj="$APP_OUTDIR/$base.lo"
     echo "CC $src"
-    $CC $CFLAGS -c -o "$obj" "$src"
+    case "$src" in
+        /*) $CC $CFLAGS -fvisibility=hidden -c -o "$obj" "$src" ;;
+        *) $CC $CFLAGS -c -o "$obj" "$src" ;;
+    esac
     OBJS="$OBJS $obj"
 done
 
