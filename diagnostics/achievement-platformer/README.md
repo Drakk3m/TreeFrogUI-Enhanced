@@ -2,6 +2,8 @@
 
 Original Mapper 0 platformer for the R36SX Offline Achievements diagnostic set. The cartridge runs on native NES emulation and uses no achievement API. The offline evaluator can observe the six original laboratory conditions from ordinary gameplay. The original laboratory binaries and save data are independent of this cartridge.
 
+The title screen has a hand-drawn tile plaque and a high-contrast five-by-seven font shared with the HUD. Each stage uses a different NES palette, with a forest, violet catacombs and ember-colored keep. Two bands of scenery travel against the player's horizontal movement at one-quarter and one-half speed. The background uses NES sprites behind the playfield while the platforms and HUD remain fixed.
+
 ## Play
 
 - START begins the trail, pauses or resumes a run, and restarts after the finish or game over.

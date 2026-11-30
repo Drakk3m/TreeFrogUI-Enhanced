@@ -153,6 +153,20 @@ def complete_trail(console, output):
     assert console.ram[32] == 16 and console.previous == (0, 1, 100, 0, 0, 0)
     press(START)
     console.screenshot(output / "lantern-grove.png")
+    def band(tile):
+        return [console.ram[addr + 3] for addr in range(512, 768, 4)
+                if console.ram[addr + 1] == tile]
+
+    x = console.ram[32]
+    far, near = band(0x85), band(0x86)
+    assert len(far) == len(near) == 6
+    approach(64)
+    console.step(2)
+    moved = console.ram[32]
+    assert band(0x85) == [(pos - (moved // 4 - x // 4)) % 256 for pos in far]
+    assert band(0x86) == [(pos - (moved // 2 - x // 2)) % 256 for pos in near]
+    console.screenshot(output / "parallax.png")
+    print("PASS far and near scenery move at distinct rates while the playfield stays fixed")
     defeat(83)
     defeat(145)
     assert 5 not in console.unlocks

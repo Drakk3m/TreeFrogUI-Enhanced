@@ -63,6 +63,7 @@ tile: .res 1
 palette: .res 1
 text_ptr: .res 2
 screen_pending: .res 1
+layer_offset: .res 1
 coin_gone: .res 10
 enemy_gone: .res 3
 
@@ -648,7 +649,66 @@ sprites:
     lda #1
     sta palette
     jsr sprite
+    jsr parallax
 @done:
+    rts
+
+; Decorative bands move against the explorer at two rates. They stay above
+; the playfield and never move the HUD, collision map, coins or enemies.
+parallax:
+    lda player_x
+    lsr a
+    lsr a
+    sta layer_offset
+    lda #$23
+    sta palette
+    ldx #0
+@far:
+    lda far_x,x
+    sec
+    sbc layer_offset
+    sta sx
+    lda far_y,x
+    sta sy
+    lda #$85
+    sta tile
+    jsr sprite
+    lda sx
+    clc
+    adc #8
+    sta sx
+    lda #$88
+    sta tile
+    jsr sprite
+    inx
+    cpx #6
+    bne @far
+    lda player_x
+    lsr a
+    sta layer_offset
+    lda #$22
+    sta palette
+    ldx #0
+@near:
+    lda near_x,x
+    sec
+    sbc layer_offset
+    sta sx
+    lda near_y,x
+    sta sy
+    lda #$86
+    sta tile
+    jsr sprite
+    lda sx
+    clc
+    adc #8
+    sta sx
+    lda #$89
+    sta tile
+    jsr sprite
+    inx
+    cpx #6
+    bne @near
     rts
 
 draw_screen:
@@ -672,15 +732,18 @@ draw_screen:
     bne @background
     lda #$3f
     sta PPUADDR
-    lda #1
+    lda #0
     sta PPUADDR
-    ldx platform_offset
+    ldx stage_offset
+    lda terrain_index,x
+    tax
+    ldy #12
+@terrain:
     lda terrain_hues,x
     sta PPUDATA
-    lda terrain_hues+1,x
-    sta PPUDATA
-    lda terrain_hues+2,x
-    sta PPUDATA
+    inx
+    dey
+    bne @terrain
 @background:
     lda #$20
     sta PPUADDR
@@ -730,11 +793,16 @@ draw_screen:
     iny
     cpy #30
     bne @row
-    lda #0
-    ldx #64
+    ldx #0
 @attr:
+    lda #0
+    cpx #48
+    bcc @attr_byte
+    lda #$55
+@attr_byte:
     sta PPUDATA
-    dex
+    inx
+    cpx #64
     bne @attr
     lda mode
     beq @title
@@ -796,6 +864,7 @@ draw_screen:
     jsr screen_text
     jmp @enable
 @title:
+    jsr title_art
     ldx #0
     jsr screen_text
     ldx #2
@@ -821,6 +890,27 @@ draw_screen:
     sta $2005
     lda #$1e
     sta $2001
+    rts
+
+title_art:
+    ldx #0
+    ldy #0
+@row:
+    lda title_row_high,y
+    sta PPUADDR
+    lda title_row_low,y
+    sta PPUADDR
+    lda #16
+    sta scratch
+@character:
+    lda title_map,x
+    sta PPUDATA
+    inx
+    dec scratch
+    bne @character
+    iny
+    cpy #6
+    bne @row
     rts
 
 screen_text:
@@ -922,16 +1012,27 @@ coin_y: .byte 195,201,196,203,198,195,200,194,170,154
         .byte 196,201,195,198,203,195,201,196,170,146
 enemy_x: .byte 83,145,205, 70,125,208, 92,151,211
 heal_x: .byte 216,183,64
-colors: .byte $01,$0c,$11,$30, $01,$15,$26,$30, $01,$03,$13,$23, $01,$07,$17,$27
-        .byte $01,$21,$30,$27, $01,$17,$28,$38, $01,$15,$25,$35, $01,$09,$29,$39
-terrain_hues: .byte $0c,$11,$30, $04,$14,$24, $07,$16,$28
+colors: .byte $0f,$27,$04,$38, $0f,$03,$13,$24, $0f,$03,$13,$23, $0f,$07,$17,$27
+        .byte $0f,$21,$30,$27, $0f,$17,$28,$38, $0f,$15,$25,$35, $0f,$09,$29,$39
+terrain_index: .byte 0,12,24
+terrain_hues:
+    .byte $0a,$1a,$19,$30, $0a,$07,$17,$27, $0a,$19,$29,$39
+    .byte $03,$04,$13,$30, $03,$04,$14,$24, $03,$01,$11,$31
+    .byte $07,$06,$16,$38, $07,$08,$18,$28, $07,$16,$27,$37
+far_x: .byte 14,58,101,145,189,232
+far_y: .byte 70,86,68,83,70,84
+near_x: .byte 28,66,105,151,195,237
+near_y: .byte 115,130,106,120,107,131
+title_row_high: .byte $21,$21,$21,$21,$21,$21
+title_row_low: .byte $08,$28,$48,$68,$88,$a8
+title_map: .incbin "title.nam"
 pause_text: .byte "PAUSED"
 stars: .byte 8,1,9,2,12,3,6,13,2,11,4,15,3,8,5,13,9,3,15,6,2,9,14,0,7,5,8,2,1,3
 strings: .addr title,subtitle,controls_text,prompt,hud_text,stage1,stage2,stage3,won,restart,lost
-title: .byte $20,$e6,"R36SX TREASURE TRAIL",0
-subtitle: .byte $21,$47,"LIGHTS IN THE RUINS",0
-controls_text: .byte $21,$c4,"PAD WALK  A JUMP  B SWING",0
-prompt: .byte $22,$28,"START TO EXPLORE",0
+title: .byte $20,$ad,"R36SX",0
+subtitle: .byte $22,$07,"LIGHTS IN THE RUINS",0
+controls_text: .byte $22,$84,"PAD WALK  A JUMP  B SWING",0
+prompt: .byte $22,$e8,"START TO EXPLORE",0
 hud_text: .byte $20,$42,"COIN 00   LV  1  HP 100",0
 stage1: .byte $20,$c4,"1  LANTERN GROVE",0
 stage2: .byte $20,$c4,"2  GLASS CATACOMBS",0
