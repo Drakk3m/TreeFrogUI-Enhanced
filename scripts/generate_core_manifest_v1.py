@@ -37,10 +37,12 @@ def mappings(source):
     body=code.split(marker,1)[1].split('{NULL, NULL}',1)[0]
     macros={name:(base,relative) for name,base,relative in MACRO.findall(code)}
     out={}
+    seen=set()
     for folder,token in ROW.findall(body):
         key=folder.casefold()
-        if key in out:
+        if key in seen:
             continue # C launches first case-insensitive mapping
+        seen.add(key)
         core=re.fullmatch(r'CORES_PATH\s*"(/[^"]+)"',token)
         if core:
             root,relative='CORES_PATH',core.group(1)
@@ -76,12 +78,17 @@ def create(staging, launcher_source, source_revision, firmware_id):
     if not directory.is_dir() or directory.is_symlink():
         raise ValueError('No packaged Enhanced core directory')
     cores=[]
+    seen_fat=set()
     for file in sorted(directory.glob('*_libretro.so')):
         if file.is_symlink() or not file.is_file():
             raise ValueError('Unsafe packaged core path')
         relative=file.relative_to(root).as_posix()
         if file.name=='frogui_libretro.so':
             continue # launcher frontend, not a game-selectable core
+        folded=file.name.casefold()
+        if folded in seen_fat:
+            raise ValueError('Case-insensitive FAT core name collision')
+        seen_fat.add(folded)
         cores.append({'basename':file.name,'path':relative,
                       'sha256':digest(file),'selectable':True})
     installed={entry['path'] for entry in cores}
