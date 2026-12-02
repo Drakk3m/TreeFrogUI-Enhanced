@@ -72,7 +72,10 @@ def create(staging, launcher_source, source_revision, firmware_id):
         raise ValueError('Expected a regular release payload directory')
     if not SHA.fullmatch(source_revision) or not TOKEN.fullmatch(firmware_id):
         raise ValueError('Firmware ID or git commit is invalid')
-    src=Path(launcher_source).resolve(strict=True)
+    try:
+        src=Path(launcher_source).resolve(strict=True)
+    except (OSError,ValueError) as exc:
+        raise ValueError('Launcher source unavailable') from exc
     records=mappings(src)
     directory=root/CORES
     if not directory.is_dir() or directory.is_symlink():
