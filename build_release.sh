@@ -490,6 +490,15 @@ and their previous versions are backed up under `.treefrog-update/backup-<versio
 personal ROMs, BIOS files, saves, screenshots and media are not deleted.
 EOF
 
+# ST-03: publish a versioned core manifest from the exact payload binaries
+# and the launcher's current source table, not a guessed compatibility list.
+# Studio treats capabilities as UNKNOWN unless independently verified.
+python3 scripts/generate_core_manifest_v1.py \
+  --staging "$OUT" \
+  --launcher-source "$FROGUI_ROOT/frogui_libretro.c" \
+  --revision "$(git -C "$FROGUI_ROOT" rev-parse HEAD)" \
+  --firmware-id "treefrogui-$(git -C "$FROGUI_ROOT" rev-parse --short=12 HEAD)"
+
 # 4) FAT32 guard - the SD has no symlink support; fail loudly if any slipped in.
 syms=$(find "$OUT" -type l)
 if [ -n "$syms" ]; then echo "ERROR: symlinks in release (FAT32 can't store these):"; echo "$syms"; exit 1; fi
