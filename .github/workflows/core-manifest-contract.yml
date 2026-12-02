@@ -1,0 +1,26 @@
+name: Core manifest host contract
+on:
+  pull_request:
+    paths:
+      - 'scripts/generate_core_manifest_v1.py'
+      - 'tests/test_core_manifest_v1.py'
+      - 'frogui_libretro.c'
+      - 'build_release.sh'
+      - '.github/workflows/core-manifest-contract.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  core-manifest-host:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Python and shell syntax
+        run: |
+          python3 -m py_compile scripts/generate_core_manifest_v1.py tests/test_core_manifest_v1.py
+          bash -n build_release.sh
+      - name: Exact native launcher inventory and payload manifest tests
+        run: python3 -m unittest discover -s tests -p test_core_manifest_v1.py -v
