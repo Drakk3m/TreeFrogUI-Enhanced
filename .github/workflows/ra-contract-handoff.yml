@@ -1,0 +1,27 @@
+name: RA-POC-01.3 contract handoff
+on:
+  pull_request:
+    paths:
+      - 'docs/contracts/achievements/v1/ra-poc-01-3-handoff.json'
+      - 'docs/contracts/achievements/v1/ra-poc-01-3-studio-enhanced-handoff.md'
+      - 'docs/contracts/achievements/v1/tools/test-handoff.py'
+      - 'docs/contracts/achievements/v1/tools/platform_binding.py'
+      - 'docs/contracts/achievements/v1/schemas/**'
+      - '.github/workflows/ra-contract-handoff.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  contract-host:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Validate pinned profile/ROM/runtime policy contract
+        run: python3 docs/contracts/achievements/v1/tools/test-handoff.py
+      - name: Syntax and immutable JSON parse
+        run: |
+          python3 -m py_compile docs/contracts/achievements/v1/tools/test-handoff.py
+          python3 -m json.tool docs/contracts/achievements/v1/ra-poc-01-3-handoff.json >/dev/null

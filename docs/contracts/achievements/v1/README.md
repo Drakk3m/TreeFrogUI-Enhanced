@@ -6,6 +6,7 @@ This directory is the authority for the proposed offline interchange. Consumers 
 - [Source audit](source-audit.md), [compatibility and migration](compatibility-and-migration.md), [bounds and validation](validation-rules.md), [acceptance checklist](acceptance-checklist.md)
 - [Platform mapping and launch routing](platform-and-routing.md), [machine-readable inventory](schemas/platform-mapping-v1.json)
 - [ROM Studio agent handoff](studio-integration.md), [FrogUI plan](frogui-integration.md), [PicoArch plan](picoarch-integration.md)
+- [Pinned RA-POC-01.3 implementation handoff](ra-poc-01-3-studio-enhanced-handoff.md), [machine-readable receipt](ra-poc-01-3-handoff.json), [host receipt test](tools/test-handoff.py) — source pin and responsibilities; **not generalized runtime acceptance**
 - [JSON Schema](schemas/contract-v1.schema.json), [reference test matrix](fixtures/cases.json), [reference SD fixture](fixtures/reference-sd.zip)
 
 The SD fixture uses the original NES bytes and begins with an explicit empty local snapshot. Partial and full overlays live under fixtures/cases and can be applied only to a disposable extracted fixture. All official-style examples are synthetic metadata. There are no official executable definitions.

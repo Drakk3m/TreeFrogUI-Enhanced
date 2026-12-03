@@ -1,0 +1,81 @@
+{
+  "kind": "r36sx-ra-implementation-handoff",
+  "version": 1,
+  "contract": {
+    "repository": "Drakk3m/TreeFrogUI-Enhanced",
+    "revision": "be4f3083e11561d0d03dd07399806732d25691ba",
+    "root": "docs/contracts/achievements/v1",
+    "schema_major": 1,
+    "normative": "achievement-data-contract-v1.md",
+    "schema": "schemas/contract-v1.schema.json",
+    "platform_registry": "schemas/platform-mapping-v1.json"
+  },
+  "producer": {
+    "repository": "Drakk3m/R36SX-Studio",
+    "authority": "SQLite",
+    "publisher": "Universal Apply; private authorized development exports only",
+    "immutable_paths": [
+      "cubegm/enhanced/ra/definitions/v1",
+      "cubegm/enhanced/ra/identities/v1",
+      "cubegm/enhanced/ra/metadata/v1",
+      "cubegm/enhanced/ra/assets/v1",
+      "cubegm/enhanced/ra/players/v1"
+    ],
+    "never_write": [
+      "cubegm/enhanced/ra/progress/v1",
+      "cubegm/enhanced/ra/local/r36sx-lab"
+    ],
+    "profile_selection_writer": "Studio only"
+  },
+  "runtime": {
+    "repository": "Drakk3m/TreeFrogUI_picoarch",
+    "evaluator": "PicoArch + pinned rcheevos",
+    "progress_writer": "PicoArch only",
+    "readers": [
+      "FrogUI gallery",
+      "FrogUI Home"
+    ],
+    "offline_policy": "local-offline-v1",
+    "sealed_policy": "preferred only if kernel supported",
+    "official_submission": false
+  },
+  "first_provider_acceptance": {
+    "console_id": 7,
+    "canonical_platform": "fc",
+    "physical_rom_path": "roms/FC/r36sx_achievement_lab.nes",
+    "reference_rom_sha256": "d3e2e7b3f200dddd483904b91caa0baaa2970a3e413614cd4df9cfb9098b54ac",
+    "required_core_basename": "fceumm_libretro.so",
+    "accepted_device_core_sha256": "c318c4217bf8c0396161e9a896289d85aa92219e5ef6abf44e89161c2e4954d8",
+    "system_ram_bytes": 2048,
+    "achievement_ids": "Six lab-defined IDs, not hardcoded in generalized runtime",
+    "unlock_count": 6,
+    "points": 36,
+    "progress_slots": [
+      "a.json",
+      "b.json"
+    ],
+    "status": "original lab physically accepted; generalized runtime NOT physically accepted"
+  },
+  "routing": {
+    "roms/nes": "QuickNES by default; exact per-ROM approved FCEUmm override required for RA",
+    "roms/FC": "FCEUmm by default on accepted launcher profile",
+    "canonical_platform_is_not_core": true,
+    "no_global_core_override": true
+  },
+  "security": {
+    "official_definition_distribution": false,
+    "permissions": "Private authorized development only until explicit distribution approval",
+    "no_rom_blobs_in_pc_cache": true,
+    "sd_is_not_profile_authority": true,
+    "no_internet_runtime_dependency": true,
+    "no_rebinding_windows_drive_letters": true
+  },
+  "acceptance": {
+    "contract_host_schema": true,
+    "studio_end_to_end_sd_export": false,
+    "frogui_native_generalized_reader": false,
+    "picoarch_v1_runtime": false,
+    "power_loss_fat32": false,
+    "physical_r36sx_generalized": false
+  }
+}
