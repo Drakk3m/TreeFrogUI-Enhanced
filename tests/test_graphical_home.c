@@ -4,6 +4,8 @@ static char test_theme_pack_root[512];
 #define FROGUI_THEME_PACK_ROOT test_theme_pack_root
 static char test_screenshot_root[512];
 #define FROGUI_SCREENSHOT_ROOT test_screenshot_root
+static char test_metadata_root[512];
+#define FROGUI_METADATA_SD_ROOT test_metadata_root
 #include "../frogui_libretro.c"
 
 static char test_settings[MAX_PATH_LEN];
@@ -1153,13 +1155,7 @@ static void test_platform_filelists(const char *root) {
     assert(fclose(file) == 0);
     scan_directory(current_path);
     check_csv_title("Large.nes", "Retained title");
-    const char *value = filelist_details + filelist_detail_offsets[selected_index] - 1;
-    for (int i = 0; i < FILELIST_DESCRIPTION; i++) value += strlen(value) + 1;
-    assert(!*value);
     check_csv_title("Quotes.nes", "Valid title");
-    value = filelist_details + filelist_detail_offsets[selected_index] - 1;
-    for (int i = 0; i < FILELIST_DESCRIPTION; i++) value += strlen(value) + 1;
-    assert(strlen(value) == 250);
     strcpy(current_path, nested);
     scan_directory(current_path);
     check_csv_title("Plain.nes", "Plain");
@@ -1203,8 +1199,7 @@ static void test_platform_filelists(const char *root) {
     long long with = monotonic_ms() - start;
     check_csv_title("Item1499.nes", "Title 1499");
     printf("Filelist fixture: 1500 mapped ROMs, %zu bytes retained, scans %lld ms without / %lld ms with CSV\n",
-           filelist_capacity + filelist_detail_capacity +
-           (size_t)entry_count * (sizeof(*filelist_offsets) + sizeof(*filelist_detail_offsets)),
+           filelist_capacity + (size_t)entry_count * sizeof(*filelist_offsets),
            without, with);
     file = fopen(csv, "wb");
     assert(file && ftruncate(fileno(file), 1024 * 1024 + 1) == 0);
@@ -1571,6 +1566,57 @@ static void test_enhanced_collections(const char *root) {
     puts("PASS P9 cross-platform collections, metadata, favorite removal, history, screenshots and Details");
 }
 
+static void test_portable_details(const char *root) {
+    snprintf(test_metadata_root, sizeof test_metadata_root, "%s", root);
+    char path[MAX_PATH_LEN];
+    const char *dirs[] = {"roms", "roms/nes", "cubegm", "cubegm/enhanced", "cubegm/enhanced/metadata"};
+    for (size_t i = 0; i < sizeof dirs / sizeof *dirs; i++) {
+        snprintf(path, sizeof path, "%s/%s", root, dirs[i]);
+        assert(mkdir(path, 0700) == 0 || errno == EEXIST);
+    }
+    snprintf(path, sizeof path, "%s/roms/nes/First.nes", root);
+    write_fixture(path, "");
+    snprintf(path, sizeof path, "%s/roms/nes/Second.nes", root);
+    write_fixture(path, "");
+    snprintf(path, sizeof path, "%s/cubegm/enhanced/metadata/FC.json", root);
+    FILE *doc = fopen(path, "wb");
+    assert(doc);
+    fputs("{\"schema_version\":1,\"platform\":\"FC\",\"games\":[{"
+          "\"rom\":\"roms/nes/First.nes\",\"identity\":{\"method\":\"sha256-full-v1\","
+          "\"digest\":\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\"},"
+          "\"metadata\":{\"original_title\":{\"value\":\"Portable title\",\"source\":\"LaunchBox\"},"
+          "\"description\":{\"source\":\"LaunchBox\",\"value\":\"", doc);
+    for (int i = 0; i < 50; i++) fputs("A readable line of description.\\n", doc);
+    fputs("\"}}}]}", doc);
+    assert(fclose(doc) == 0);
+
+    snprintf(g_roms_path, sizeof g_roms_path, "%s/roms", root);
+    snprintf(current_path, sizeof current_path, "%s/roms/nes", root);
+    settings_graphical_home = 1;
+    settings_menu_active = viewing_recents = viewing_favourites = false;
+    scan_directory(current_path);
+    selected_index = 0;
+    enhanced_settings_navigation.state.screen = NAV_GAME_DETAILS;
+    snprintf(enhanced_settings_navigation.state.game_id, NAV_ID_MAX, "First.nes");
+    for (int i = 0; i < 1000 && !details_metadata.original_title[0]; i++) {
+        prepare_details_portable_metadata();
+        usleep(2000);
+    }
+    assert(strcmp(details_metadata.original_title, "Portable title") == 0);
+    uint16_t *frame = calloc((size_t)SCREEN_WIDTH * SCREEN_HEIGHT, sizeof *frame);
+    assert(frame);
+    render_details_information(frame, selected_index, HEADER_HEIGHT + UI_S(20));
+    assert(details_info_last_scroll > 0);
+    press(FROG_BTN_DOWN);
+    assert(details_info_scroll == 1);
+    render_details_information(frame, selected_index, HEADER_HEIGHT + UI_S(20));
+    press(FROG_BTN_RIGHT);
+    prepare_details_portable_metadata();
+    assert(selected_index == 1 && details_info_scroll == 0 && !details_metadata.original_title[0]);
+    stop_details_portable_metadata();
+    free(frame);
+}
+
 int main(int argc, char **argv) {
     assert(argc == 2);
     assert(setenv("FROGUI_ROMS_PATH", argv[1], 1) == 0);
@@ -1676,14 +1722,6 @@ int main(int argc, char **argv) {
     assert(enhanced_details_view() && access(test_launch, F_OK) != 0);
     check_csv_title("Example.nes", "Custom Launch Title");
     assert(strcmp(details_title_text, "Custom Launch Title") == 0);
-    uint32_t details_offset = filelist_detail_offsets[selected_index];
-    assert(details_offset);
-    const char *original_title = filelist_details + details_offset - 1;
-    assert(strcmp(original_title, "Example Original") == 0);
-    assert(strcmp(original_title + strlen(original_title) + 1, "1994") == 0);
-    const char *field = original_title;
-    for (int i = 0; i < FILELIST_DESCRIPTION; i++) field += strlen(field) + 1;
-    assert(strcmp(field, "Explore a Pokémon cave, and find a hidden map.") == 0);
     assert(details_recent_rank(selected_index) == -1);
     prepare_details_metrics();
     assert(details_play_stats.runs == 3 && details_play_stats.seconds == 380);
@@ -1727,13 +1765,6 @@ int main(int argc, char **argv) {
     prepare_details_metrics();
     assert(details_play_stats.seconds == 630 && !details_play_stats.runs &&
            !details_play_stats.last && !details_play_stats.last_seconds);
-    assert(filelist_detail_offsets[1]);
-    const char *second_detail = filelist_details + filelist_detail_offsets[1] - 1;
-    for (int i = 0; i < FILELIST_DEVELOPER; i++) second_detail += strlen(second_detail) + 1;
-    assert(!strcmp(second_detail, "Valid Studio"));
-    for (int i = FILELIST_DEVELOPER; i < FILELIST_DESCRIPTION; i++)
-        second_detail += strlen(second_detail) + 1;
-    assert(!*second_detail);
     memset(details_frame, 0, (size_t)SCREEN_WIDTH * SCREEN_HEIGHT * sizeof *details_frame);
     render_enhanced_game_details(details_frame);
     assert(details_frame[arrow_row + UI_S(14) - UI_S(6)] == COLOR_TEXT);
@@ -1839,5 +1870,6 @@ int main(int argc, char **argv) {
     test_ra_home(argv[1]);
     test_enhanced_settings_integration();
     test_enhanced_collections(argv[1]);
+    test_portable_details(argv[1]);
     return 0;
 }

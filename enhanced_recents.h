@@ -108,7 +108,7 @@ static void render_enhanced_recents(uint16_t *fb) {
             y += step;
         }
         char label[128];
-        const char *date = collection_detail_value(FILELIST_RELEASE_DATE);
+        const char *date = details_metadata.release_date;
         if (strspn(date, "0123456789") >= 4) {
             snprintf(label, sizeof label, "%s: %.4s", tr_or("enhanced.details.release_date", "Release"), date);
             render_details_text(fb, label, x, y, w, step, COLOR_TEXT);

@@ -27,6 +27,7 @@
 #include <errno.h>
 #include <limits.h>
 #include <sys/wait.h>
+#include <pthread.h>
 
 #include "libretro.h"
 #include "navigation_model.h"
@@ -36,6 +37,7 @@
 #include "theme.h"
 #include "theme_resource.h"
 #include "filelist.h"
+#include "game_metadata.h"
 #include "ra_profile.h"
 #include "ra_game.h"
 #include "trophy_resource.h"
@@ -2724,59 +2726,23 @@ static void cache_store(const char *path, uint64_t mtime, int at_root) {
 
 /* Presentation data belongs only to the current scanned listing. Keep it
  * outside DirEntry so neither the on-disk cache nor the launch identity changes. */
-enum { FILELIST_MAX_ENTRIES = 100000, FILELIST_TITLE_BYTES = 512 * 1024,
-       FILELIST_DETAIL_BYTES = 256 * 1024 };
+enum { FILELIST_MAX_ENTRIES = 100000, FILELIST_TITLE_BYTES = 512 * 1024 };
 static uint32_t *filelist_offsets;
 static unsigned filelist_scan_generation;
 static char *filelist_titles;
 static size_t filelist_used, filelist_capacity;
-static uint32_t *filelist_detail_offsets;
-static char *filelist_details;
-static size_t filelist_detail_used, filelist_detail_capacity;
 static bool filelist_allocation_failed;
 
 static void clear_filelist_titles(void) {
     free(filelist_offsets);
     free(filelist_titles);
-    free(filelist_detail_offsets);
-    free(filelist_details);
-    filelist_detail_offsets = NULL;
-    filelist_details = NULL;
-    filelist_detail_used = filelist_detail_capacity = 0;
     filelist_offsets = NULL;
     filelist_titles = NULL;
     filelist_used = filelist_capacity = 0;
     filelist_allocation_failed = false;
 }
 
-static void store_filelist_details(int index, const char *const *details) {
-    if (!details || (filelist_detail_offsets && filelist_detail_offsets[index])) return;
-    size_t bytes = 0;
-    for (int i = 0; i < FILELIST_DETAIL_COUNT; i++) bytes += strlen(details[i]) + 1;
-    if (bytes == FILELIST_DETAIL_COUNT || bytes > FILELIST_DETAIL_BYTES - filelist_detail_used)
-        return;
-    if (!filelist_detail_offsets) {
-        filelist_detail_offsets = calloc((size_t)entry_count, sizeof(*filelist_detail_offsets));
-        if (!filelist_detail_offsets) return;
-    }
-    if (filelist_detail_used + bytes > filelist_detail_capacity) {
-        size_t capacity = filelist_detail_capacity ? filelist_detail_capacity * 2 : 4096;
-        while (capacity < filelist_detail_used + bytes) capacity *= 2;
-        char *grown = realloc(filelist_details, capacity);
-        if (!grown) return;
-        filelist_details = grown;
-        filelist_detail_capacity = capacity;
-    }
-    filelist_detail_offsets[index] = (uint32_t)filelist_detail_used + 1;
-    for (int i = 0; i < FILELIST_DETAIL_COUNT; i++) {
-        size_t length = strlen(details[i]) + 1;
-        memcpy(filelist_details + filelist_detail_used, details[i], length);
-        filelist_detail_used += length;
-    }
-}
-
-static void accept_filelist_title(void *context, const char *filename, const char *title,
-                                  const char *const *details) {
+static void accept_filelist_title(void *context, const char *filename, const char *title) {
     (void)context;
     if (filelist_allocation_failed) return;
     int low = 0, high = entry_count;
@@ -2792,7 +2758,6 @@ static void accept_filelist_title(void *context, const char *filename, const cha
            strcmp(entries[low].name, filename)) low++;
     if (low >= entry_count || entries[low].is_dir || strcmp(entries[low].name, filename))
         return;
-    store_filelist_details(low, details);
     if (!title[0]) return;
     size_t bytes = strlen(title) + 1;
     if (bytes > FILELIST_TITLE_BYTES - filelist_used) return;
@@ -6743,27 +6708,13 @@ static int coverflow_neighbors(void) {
 }
 
 static char collection_title[FILELIST_MAX_FIELD + 1];
-static char collection_fields[FILELIST_DETAIL_COUNT][FILELIST_MAX_FIELD + 1];
-
-static const char *collection_detail_value(int field) {
-    return collection_fields[field];
-}
-
-static void accept_collection_metadata(void *ctx, const char *filename, const char *title,
-                                       const char *const *details) {
-    if (strcmp(ctx, filename)) return;
-    if (title[0] && !collection_title[0])
+static void accept_collection_metadata(void *ctx, const char *filename, const char *title) {
+    if (!strcmp(ctx, filename) && title[0] && !collection_title[0])
         snprintf(collection_title, sizeof collection_title, "%s", title);
-    if (!details) return;
-    for (int i = 0; i < FILELIST_DETAIL_COUNT; i++)
-        if (collection_fields[i][0]) return;
-    for (int i = 0; i < FILELIST_DETAIL_COUNT; i++)
-        snprintf(collection_fields[i], sizeof collection_fields[i], "%s", details[i]);
 }
 
 static void prepare_collection_metadata(const char *rom, const char *fallback) {
     collection_title[0] = 0;
-    memset(collection_fields, 0, sizeof collection_fields);
     char platform[64], csv[MAX_PATH_LEN];
     if (collection_platform(platform, sizeof platform, rom)) {
         int n = snprintf(csv, sizeof csv, "%s/%s/filelist.csv", ROMS_PATH, platform);
@@ -6774,8 +6725,7 @@ static void prepare_collection_metadata(const char *rom, const char *fallback) {
         if (n > 0 && (size_t)n < sizeof csv && name && !strchr(name + 1, '/') &&
             !filelist_read(csv, accept_collection_metadata, (void *)(name + 1))) {
             collection_title[0] = 0;
-            memset(collection_fields, 0, sizeof collection_fields);
-        }
+                }
     }
     const char *title = collection_title[0] ? collection_title : fallback;
     fit_enhanced_title(coverflow_title_text, sizeof coverflow_title_text, title,
@@ -7229,27 +7179,251 @@ static void format_details_duration(char *out, size_t size, long seconds) {
     else snprintf(out, size, "%lds", seconds);
 }
 
+static int details_info_scroll;
+static int details_info_last_scroll;
+static unsigned details_info_revision;
+
+#ifndef FROGUI_METADATA_SD_ROOT
+#define FROGUI_METADATA_SD_ROOT SDCARD_BASE
+#endif
+
+typedef struct {
+    pthread_mutex_t mutex;
+    pthread_cond_t changed;
+    pthread_t thread;
+    bool started, stopping;
+    unsigned request, completed;
+    char root[MAX_PATH_LEN], path[MAX_PATH_LEN];
+    GameMetadata result;
+} DetailsMetadataWorker;
+
+static DetailsMetadataWorker details_metadata_worker = {
+    .mutex = PTHREAD_MUTEX_INITIALIZER, .changed = PTHREAD_COND_INITIALIZER
+};
+static GameMetadata details_metadata;
+static char details_metadata_path[MAX_PATH_LEN];
+static unsigned details_metadata_generation, details_metadata_request, details_metadata_seen;
+static long long details_metadata_next_probe;
+
+static void *details_metadata_run(void *arg) {
+    DetailsMetadataWorker *worker = arg;
+    GameMetadataCache *cache = NULL;
+    unsigned request = 0;
+    pthread_mutex_lock(&worker->mutex);
+    while (!worker->stopping) {
+        if (request == worker->request) {
+            pthread_cond_wait(&worker->changed, &worker->mutex);
+            continue;
+        }
+        char root[MAX_PATH_LEN], path[MAX_PATH_LEN];
+        memcpy(root, worker->root, sizeof root);
+        memcpy(path, worker->path, sizeof path);
+        request = worker->request;
+        pthread_mutex_unlock(&worker->mutex);
+
+        GameMetadata result = {0};
+        game_metadata_lookup(&cache, root, path, &result);
+
+        pthread_mutex_lock(&worker->mutex);
+        if (request == worker->request) {
+            worker->result = result;
+            worker->completed = request;
+        }
+    }
+    pthread_mutex_unlock(&worker->mutex);
+    game_metadata_cache_clear(&cache);
+    return NULL;
+}
+
+static void stop_details_portable_metadata(void) {
+    DetailsMetadataWorker *worker = &details_metadata_worker;
+    if (worker->started) {
+        pthread_mutex_lock(&worker->mutex);
+        worker->stopping = true;
+        pthread_cond_signal(&worker->changed);
+        pthread_mutex_unlock(&worker->mutex);
+        pthread_join(worker->thread, NULL);
+        worker->started = worker->stopping = false;
+        worker->request = worker->completed = 0;
+    }
+    details_metadata_request = details_metadata_seen = 0;
+    details_metadata_path[0] = 0;
+    details_metadata = (GameMetadata){0};
+    details_info_scroll = details_info_last_scroll = 0;
+}
+
+static void prepare_details_portable_metadata(void) {
+    char path[MAX_PATH_LEN];
+    if ((!enhanced_details_view() && !enhanced_recents_view()) ||
+        !selected_game_path(selected_index, path, sizeof path) ||
+        entries[selected_index].is_dir) {
+        if (!enhanced_achievements_view() && !settings_menu_active &&
+            details_metadata_path[0]) {
+            details_metadata_path[0] = 0;
+            details_info_scroll = details_info_last_scroll = 0;
+        }
+        return;
+    }
+    if (enhanced_recents_view()) details_info_scroll = details_info_last_scroll = 0;
+    const char *root = !strncmp(path, OTG_MOUNT_PATH "/", sizeof(OTG_MOUNT_PATH))
+                     ? OTG_MOUNT_PATH : FROGUI_METADATA_SD_ROOT;
+    if (strcmp(path, details_metadata_path) ||
+        details_metadata_generation != filelist_scan_generation) {
+        snprintf(details_metadata_path, sizeof details_metadata_path, "%s", path);
+        details_metadata_generation = filelist_scan_generation;
+        details_metadata = (GameMetadata){0};
+        details_metadata_request = details_metadata_seen = 0;
+        details_metadata_next_probe = 0;
+        details_info_revision++;
+        details_info_scroll = details_info_last_scroll = 0;
+    }
+
+    if (strncmp(path, root, strlen(root)) || path[strlen(root)] != '/') return;
+    const long long now = monotonic_ms();
+    DetailsMetadataWorker *worker = &details_metadata_worker;
+    if (!worker->started && now >= details_metadata_next_probe) {
+        if (pthread_create(&worker->thread, NULL, details_metadata_run, worker)) {
+            details_metadata_next_probe = now + 2000;
+            return;
+        }
+        worker->started = true;
+    }
+    if (!worker->started || pthread_mutex_trylock(&worker->mutex)) return;
+    if (details_metadata_request && details_metadata_seen != details_metadata_request &&
+        worker->completed == details_metadata_request) {
+        details_metadata_seen = worker->completed;
+        if (memcmp(&details_metadata, &worker->result, sizeof details_metadata)) {
+            details_metadata = worker->result;
+            details_info_revision++;
+        }
+    }
+    if (!details_metadata_request ||
+        (details_metadata_seen == details_metadata_request && now >= details_metadata_next_probe)) {
+        snprintf(worker->root, sizeof worker->root, "%s", root);
+        snprintf(worker->path, sizeof worker->path, "%s", path);
+        if (!++worker->request) ++worker->request;
+        details_metadata_request = worker->request;
+        details_metadata_next_probe = now + 2000;
+        pthread_cond_signal(&worker->changed);
+    }
+    pthread_mutex_unlock(&worker->mutex);
+}
+
+typedef struct {
+    uint16_t *fb;
+    int x, width, top, step, rows, line;
+} DetailsInfoView;
+
+static void details_info_line(DetailsInfoView *view, const char *text, uint16_t color) {
+    int row = view->line++ - details_info_scroll;
+    if (row >= 0 && row < view->rows)
+        render_details_text(view->fb, text, view->x, view->top + row * view->step,
+                            view->width, view->step, color);
+}
+
+static size_t details_description_break(const char *description, int width) {
+    char line[256];
+    size_t length = 0, word = 0;
+    while (description[length] && description[length] != '\n') {
+        size_t end = length + 1;
+        while (((unsigned char)description[end] & 0xc0) == 0x80) end++;
+        if (end >= sizeof line) break;
+        snprintf(line, sizeof line, "%.*s", (int)end, description);
+        if (length && font_measure_text(line) > width) return word ? word : length;
+        if (description[length] == ' ') word = length;
+        length = end;
+    }
+    return length;
+}
+
+/* Keep offsets only for already visited rows. Opening Details never shapes
+ * the rest of a long description and subsequent scrolls reuse the breaks. */
+static void details_info_description(DetailsInfoView *view, const char *description) {
+    static uint16_t offsets[10002];
+    static size_t known;
+    static unsigned revision;
+    static int width, step;
+    if (revision != details_info_revision || width != view->width || step != view->step) {
+        known = 0;
+        revision = details_info_revision;
+        width = view->width;
+        step = view->step;
+    }
+    size_t row = 0;
+    if (details_info_scroll > view->line) {
+        row = (size_t)(details_info_scroll - view->line);
+        if (row > known) row = known;
+        view->line += (int)row;
+    }
+    const char *cursor = description + offsets[row];
+    for (; *cursor; row++) {
+        if (view->line >= details_info_scroll + view->rows) {
+            view->line++; /* one additional scroll step is available */
+            break;
+        }
+        size_t length = details_description_break(cursor, view->width);
+        char line[256];
+        snprintf(line, sizeof line, "%.*s", (int)length, cursor);
+        details_info_line(view, line, COLOR_TEXT);
+        cursor += length;
+        while (*cursor == ' ' || *cursor == '\n') cursor++;
+        if (row == known && known + 1 < sizeof offsets / sizeof *offsets &&
+            (size_t)(cursor - description) <= UINT16_MAX)
+            offsets[++known] = (uint16_t)(cursor - description);
+    }
+}
+
+static void render_details_portable_metadata(DetailsInfoView *view) {
+    const char *labels[] = {
+        tr_or("enhanced.details.original_title", "Original title"),
+        tr_or("enhanced.details.release_date", "Release date"),
+        tr_or("enhanced.details.developer", "Developer"),
+        tr_or("enhanced.details.publisher", "Publisher"),
+        tr_or("enhanced.details.genre", "Genre"),
+        tr_or("enhanced.details.players", "Players"),
+        tr_or("enhanced.details.rating", "Rating"),
+        tr_or("enhanced.details.series", "Series"),
+        tr_or("enhanced.details.region", "Region"),
+        tr_or("enhanced.details.provider", "Metadata provider")
+    };
+    const char *values[] = {
+        details_metadata.original_title, details_metadata.release_date,
+        details_metadata.developer, details_metadata.publisher, details_metadata.genre,
+        details_metadata.players, details_metadata.rating, details_metadata.series,
+        details_metadata.region, details_metadata.provider
+    };
+    for (size_t i = 0; i < sizeof values / sizeof *values; i++) {
+        if (!values[i][0]) continue;
+        char line[GAME_METADATA_TEXT_BYTES + 128];
+        snprintf(line, sizeof line, "%s: %s", labels[i], values[i]);
+        details_info_line(view, line, COLOR_TEXT);
+    }
+    if (details_metadata.description[0]) {
+        details_info_line(view, tr_or("enhanced.details.description", "Description"), COLOR_HEADER);
+        details_info_description(view, details_metadata.description);
+    }
+}
+
 static void render_details_information(uint16_t *fb, int index, int y) {
     const int x = SCREEN_WIDTH * 44 / 100;
     const int width = SCREEN_WIDTH - x - UI_S(30);
     const int step = font_get_size() + UI_S(3);
     const int bottom = SCREEN_HEIGHT - ITEM_HEIGHT - UI_S(34);
-    char line[FILELIST_MAX_FIELD + 84];
+    DetailsInfoView view = {fb, x, width, y, step, (bottom - y) / step, 0};
+    char line[1024];
     char date[16];
     struct tm local;
     if (details_play_stats.last > 0 && localtime_r(&details_play_stats.last, &local) &&
         strftime(date, sizeof date, "%Y-%m-%d", &local)) {
         snprintf(line, sizeof line, "%s: %s",
                  tr_or("enhanced.details.last_played", "Last played"), date);
-        render_details_text(fb, line, x, y, width, step, COLOR_HEADER);
-        y += step;
+        details_info_line(&view, line, COLOR_HEADER);
     } else {
         int recent = details_recent_rank(index);
         if (recent >= 0) {
             const char *status = recent == 0 ? tr_or("enhanced.details.last_played", "Last played")
                                              : tr_or("enhanced.details.in_recents", "In Recents");
-            render_details_text(fb, status, x, y, width, step, COLOR_HEADER);
-            y += step;
+            details_info_line(&view, status, COLOR_HEADER);
         }
     }
 
@@ -7264,12 +7438,10 @@ static void render_details_information(uint16_t *fb, int index, int y) {
     }
     const char *platform_name = system_display_name(*platform ? platform : get_basename(current_path));
     snprintf(line, sizeof line, "%s%s%s", platform_name, *format ? " / " : "", format);
-    render_details_text(fb, line, x, y, width, step, COLOR_TEXT);
-    y += step;
+    details_info_line(&view, line, COLOR_TEXT);
     snprintf(line, sizeof line, "%s: %s", tr_or("enhanced.details.rom", "ROM"),
              rom_name);
-    render_details_text(fb, line, x, y, width, step, COLOR_TEXT);
-    y += step;
+    details_info_line(&view, line, COLOR_TEXT);
 
     if (details_play_stats.seconds > 0) {
         char total[32], last[32];
@@ -7284,44 +7456,26 @@ static void render_details_information(uint16_t *fb, int index, int y) {
             snprintf(line + length, sizeof line - length, " / %d %s",
                      details_play_stats.runs, unit);
         }
-        render_details_text(fb, line, x, y, width, step, COLOR_TEXT);
-        y += step;
+        details_info_line(&view, line, COLOR_TEXT);
         if (details_play_stats.last_seconds > 0) {
             format_details_duration(last, sizeof last, details_play_stats.last_seconds);
             snprintf(line, sizeof line, "%s: %s",
                      tr_or("enhanced.details.last_session", "Last session"), last);
-            render_details_text(fb, line, x, y, width, step, COLOR_TEXT);
-            y += step;
+            details_info_line(&view, line, COLOR_TEXT);
         }
     }
-    bool collection = viewing_recents || viewing_favourites;
-    uint32_t offset = !collection && filelist_detail_offsets ? filelist_detail_offsets[index] : 0;
-    if (!offset && !collection) return;
-
-    const char *labels[FILELIST_DESCRIPTION] = {
-        tr_or("enhanced.details.original_title", "Original title"),
-        tr_or("enhanced.details.release_date", "Release date"),
-        tr_or("enhanced.details.developer", "Developer"),
-        tr_or("enhanced.details.publisher", "Publisher"),
-        tr_or("enhanced.details.genre", "Genre"),
-        tr_or("enhanced.details.players", "Players")
-    };
-    const char *value = collection ? NULL : filelist_details + offset - 1;
-    for (int i = 0; i < FILELIST_DESCRIPTION; i++) {
-        if (collection) value = collection_detail_value(i);
-        if (*value && y + step <= bottom) {
-            snprintf(line, sizeof line, "%s: %s", labels[i], value);
-            render_details_text(fb, line, x, y, width, step, COLOR_TEXT);
-            y += step;
-        }
-        if (!collection) value += strlen(value) + 1;
-    }
-    if (collection) value = collection_detail_value(FILELIST_DESCRIPTION);
-    if (*value && y + 2 * step <= bottom) {
-        y += UI_S(5);
-        render_details_text(fb, tr_or("enhanced.details.description", "Description"),
-                            x, y, width, step, COLOR_HEADER);
-        render_details_description(fb, value, x, y + step, width, step, bottom);
+    render_details_portable_metadata(&view);
+    details_info_last_scroll = view.line > view.rows ? view.line - view.rows : 0;
+    if (details_info_scroll > details_info_last_scroll)
+        details_info_scroll = details_info_last_scroll;
+    if (details_info_last_scroll > 0 && view.rows > 0) {
+        int track = view.rows * step;
+        int thumb = track * view.rows / view.line;
+        if (thumb < UI_S(8)) thumb = UI_S(8);
+        int position = (track - thumb) * details_info_scroll / details_info_last_scroll;
+        render_fill_rect(fb, x + width + UI_S(3), view.top, UI_S(2), track, COLOR_DISABLED);
+        render_fill_rect(fb, x + width + UI_S(3), view.top + position,
+                         UI_S(2), thumb, COLOR_HEADER);
     }
 }
 
@@ -7878,6 +8032,10 @@ static void handle_input(void) {
                  * left pane; CoverFlow movement is not replayed here. */
                 details_cover_transition_frame = SYSTEM_CAROUSEL_FRAMES;
             }
+        } else if (input_repeat(FROG_BTN_UP)) {
+            if (details_info_scroll > 0) details_info_scroll--;
+        } else if (input_repeat(FROG_BTN_DOWN)) {
+            if (details_info_scroll < details_info_last_scroll) details_info_scroll++;
         } else if (input_was_pressed(FROG_BTN_A) &&
                    selected_index >= 0 && selected_index < entry_count &&
                    !entries[selected_index].is_dir &&
@@ -8949,6 +9107,7 @@ void retro_init(void) {
 }
 
 void retro_deinit(void) {
+    stop_details_portable_metadata();
     clear_filelist_titles();
     boxart_clear();
     coverflow_directory[0] = 0;
@@ -8987,6 +9146,7 @@ bool retro_load_game(const struct retro_game_info *info) {
 }
 
 void retro_unload_game(void) {
+    stop_details_portable_metadata();
     free(enhanced_recents_screenshot.data);
     enhanced_recents_screenshot = (Thumbnail){0};
     enhanced_recents_game[0] = 0;
@@ -9482,6 +9642,7 @@ void retro_run(void) {
     prepare_enhanced_settings_icons(enhanced_theme_changed);
     prepare_enhanced_library(enhanced_theme_changed);
     prepare_details_metrics();
+    prepare_details_portable_metadata();
     prepare_details_achievements(SDCARD_BASE);
     prepare_enhanced_recents();
     prepare_details_badge();
@@ -9792,6 +9953,10 @@ void retro_run(void) {
             sig = sig*33u + (unsigned)(viewing_recents*16 + viewing_favourites*8 + viewing_apps*4 + apps_browsing*2 + viewing_activity + viewing_search*32);
             sig = sig*33u + (unsigned)viewing_info;
             sig = sig*33u + (unsigned)enhanced_details_view();
+            if (enhanced_details_view() || enhanced_recents_view()) {
+                sig = sig*33u + details_info_revision;
+                sig = sig*33u + (unsigned)details_info_scroll;
+            }
             sig = sig*33u + (unsigned)enhanced_achievements_view();
             if (enhanced_achievements_view()) sig = sig*33u + (unsigned)details_achievement_index;
             if (enhanced_library_view())

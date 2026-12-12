@@ -34,6 +34,11 @@ OUT_LICENSES := $(OUTDIR)/frogui_libretro.harfbuzz.LICENSE \
 # Explicit Object List in APP_OUTDIR
 OBJS := $(APP_OUTDIR)/frogui_libretro.lo \
         $(APP_OUTDIR)/navigation_model.lo \
+        $(APP_OUTDIR)/ra_profile.lo \
+        $(APP_OUTDIR)/ra_game.lo \
+        $(APP_OUTDIR)/filelist.lo \
+        $(APP_OUTDIR)/game_metadata.lo \
+        $(APP_OUTDIR)/render_theme.lo \
         $(APP_OUTDIR)/theme_resource.lo \
         $(APP_OUTDIR)/render.lo \
         $(APP_OUTDIR)/font.lo \
@@ -83,7 +88,7 @@ LDFLAGS  := -mips32r2 -mhard-float -mfp32 -EL -fPIC -shared -nostdlib -Wl,--no-u
             -Wl,--gc-sections \
             --sysroot=$(SYSROOT) -L$(SYSROOT)/usr/lib
 
-LDLIBS   := -lfreetype -lm -lc -ldl -lpthread -lstdc++ -lgcc
+LDLIBS   := -lfreetype -lm -lc -ldl -lpthread -lstdc++ -lgcc -Wl,-Bstatic -lcrypto -Wl,-Bdynamic
 
 # Submodule initialization rule
 init_submodules:

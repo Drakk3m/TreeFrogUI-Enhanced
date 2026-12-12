@@ -66,3 +66,7 @@ POSSIBILITY OF SUCH DAMAGE.
 ## 3. Emulator Cores
 
 All emulator cores contained or cloned into the `cores/` directory are built from separate upstream source repositories. They are governed by their respective individual open-source licenses (GPL, LGPL, BSD, MIT, MAME, etc.). Please refer to the documentation or source files within each core's directory, or see [cores.md](cores.md) for links to the upstream repositories.
+
+## 4. Portable metadata content digest
+
+The SF3000 SDK supplies OpenSSL 1.1.1k. The frontend statically links its SHA-256 routines for ROM identity checks. See the [OpenSSL and Original SSLeay notices](docs/upstream/openssl-1.1.1k.LICENSE).
