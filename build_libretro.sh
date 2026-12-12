@@ -71,10 +71,10 @@ LDFLAGS="-mips32r2 -mhard-float -mfp32 -EL -fPIC -shared -nostdlib -Wl,--no-unde
          -Wl,--gc-sections \
          --sysroot=$SYSROOT -L$SYSROOT/usr/lib"
 
-LDLIBS="-lfreetype -lm -lc -ldl -lpthread -lstdc++ -lgcc"
+LDLIBS="-lfreetype -lm -lc -ldl -lpthread -lstdc++ -lgcc -Wl,-Bstatic -lcrypto -Wl,-Bdynamic"
 
 # Compile Application Objects
-APP_SRCS="frogui_libretro.c navigation_model.c ra_profile.c ra_game.c filelist.c theme_resource.c render.c render_theme.c font.c recent_games.c theme.c theme_profile.c favorites.c banner.c backlight.c input.c core_override.c ext_filter.c screenshot.c common/i18n.c"
+APP_SRCS="frogui_libretro.c navigation_model.c ra_profile.c ra_game.c game_metadata.c filelist.c theme_resource.c render.c render_theme.c font.c recent_games.c theme.c theme_profile.c favorites.c banner.c backlight.c input.c core_override.c ext_filter.c screenshot.c common/i18n.c"
 OBJS=""
 
 for src in $APP_SRCS; do

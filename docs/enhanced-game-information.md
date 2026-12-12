@@ -1,16 +1,10 @@
 # Enhanced Game Details
 
-The existing three-column platform filelist keeps working. The following explicit UTF-8 header opts in to optional details. Keep the three CubeGM columns first and leave unknown values empty. Optional columns can appear in any order after the first three. Unknown columns are ignored and the first instance of a repeated header wins. Rows may omit trailing optional columns. The reader uses up to 16 optional header columns. ReleaseYear and Release Year are also accepted for Release Date. Use the real ROM filename, and quote fields containing commas or double quotes.
+Studio exports portable fields to cubegm/enhanced/metadata/<PLATFORM>.json. Details verifies the selected ROM's exact SD-relative locator and versioned content digest before displaying the available fields and their providers. Use UP and DOWN to scroll the information pane. LEFT and RIGHT still select the neighboring game. See the [META-V1 test instructions](META-V1-HARDWARE-ACCEPTANCE.md) for the producer revision, layout and limitations.
 
-~~~csv
-Rom.ext,Display Title,ChineseTitle,Original Title,Release Date,Developer,Publisher,Genre,Players,Description
-Example.nes,Example,,Example Original,1994,Example Studio,,Platformer,2,"Explore the cave, find its secrets."
-Second.nes,Second,
-~~~
+The three-column filelist.csv still provides display names. Studio owns migration of legacy extended columns. If no portable metadata matches, the heading, cover, exact ROM identity, play metrics and launch controls still work.
 
-FrogUI reads the current platform's filelist when it scans the platform. Entries remain tied to the exact physical ROM filename. The first nonempty title and the first nonempty detail record win independently. Existing metadata-free files retain filename fallback. Legacy ROM Studio 87.9.2 writes three columns and its repair path can discard extra columns, so keep a copy of an enriched CSV when using that version to rewrite it. The extra header is a FrogUI extension. Compatibility of enriched files with CubeGM itself needs a separate test.
-
-Each field is limited to 255 UTF-8 bytes and the CSV to 1 MiB. The listing retains at most 256 KiB of detail text plus a four-byte offset per entry up to the existing 100,000-entry scan limit. The launch path, artwork key and recent-game identity use the actual ROM. The most recent exact path is labeled Last played. Other exact matches are labeled In Recents. Recents alone has no timestamp, and legacy entries without paths are left unmarked. Where present, the native play_sessions.txt ledger provides dates, durations and recorded session counts for the exact ROM path. The native playtime.txt ledger supplies the aggregate total when present. Otherwise the displayed total sums the recorded sessions.
+The most recent exact path is labeled Last played. Other exact matches are labeled In Recents. Recents alone has no timestamp. Where present, play_sessions.txt provides dates, durations and recorded session counts for the exact ROM path. The playtime.txt ledger supplies the aggregate total when present. Otherwise the displayed total sums the recorded sessions.
 
 ## Offline RetroAchievements
 
