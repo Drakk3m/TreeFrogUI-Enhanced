@@ -9,11 +9,15 @@ on:
       - 'docs/contracts/achievements/v1/schemas/**'
       - '.github/workflows/ra-contract-handoff.yml'
   workflow_dispatch:
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
   contract-host:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
