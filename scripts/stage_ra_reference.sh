@@ -27,3 +27,7 @@ install -m 0755 "$root/apps/ra_diagnostics/run.sh" "$out/roms/ports/.ra-kernel-s
 install -m 0755 "$root/apps/ra_diagnostics/RA Diagnostics.sh" "$out/roms/ports/RA Diagnostics.sh"
 install -m 0644 "$root/apps/ra_diagnostics/FONT-LICENSE.txt" "$out/frogui/licenses/ra-diagnostics-font.LICENSE"
 install -m 0644 "$game/LICENSE.md" "$out/frogui/licenses/treasure-trail.LICENSE"
+
+install -m 0644 "$RA_V1_RCHEEVOS/LICENSE" "$out/frogui/licenses/rcheevos.LICENSE"
+install -m 0644 "$RA_V1_PICOARCH/third-party/utf8proc/LICENSE.md" "$out/frogui/licenses/utf8proc.LICENSE.md"
+install -m 0644 "$root/docs/upstream/openssl-1.1.1k.LICENSE" "$out/frogui/licenses/openssl.LICENSE"
