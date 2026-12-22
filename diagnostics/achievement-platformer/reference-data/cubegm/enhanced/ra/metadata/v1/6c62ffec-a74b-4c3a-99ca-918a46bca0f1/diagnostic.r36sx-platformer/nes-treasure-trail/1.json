@@ -1,0 +1,58 @@
+{
+  "kind": "metadata",
+  "version": 1,
+  "payload": {
+    "set": {
+      "namespace": "diagnostic.r36sx-platformer",
+      "set_id": "nes-treasure-trail",
+      "revision": 1
+    },
+    "game_id": "6c62ffec-a74b-4c3a-99ca-918a46bca0f1",
+    "source": "original-local",
+    "metadata_only": true,
+    "achievements": [
+      {
+        "id": "1",
+        "title": "First Coin",
+        "description": "Collect your first coin.",
+        "points": 1,
+        "badge_sha256": "9d7a61ce32ef35cdcbc1adee1f5cd2d100f2538ec1c283b340284448d55399f8"
+      },
+      {
+        "id": "2",
+        "title": "Coin Collector",
+        "description": "Collect ten coins.",
+        "points": 5,
+        "badge_sha256": "24882ba4dd8f0907d7034e17932e92f89f19817adf98e21919da70a44672b410"
+      },
+      {
+        "id": "3",
+        "title": "Next Chapter",
+        "description": "Advance from level one to level two.",
+        "points": 5,
+        "badge_sha256": "0165c5304d77a29b9c26aff9ef388f9b879c37702129bc42166bc9b4cb2fe4be"
+      },
+      {
+        "id": "4",
+        "title": "Monster Hunter",
+        "description": "Defeat five enemies.",
+        "points": 5,
+        "badge_sha256": "41dfe04f666a13fa6a63b6fe3ac5dd1f56ce8bd9498395ac55281bed5b1bfbe6"
+      },
+      {
+        "id": "5",
+        "title": "Untouchable",
+        "description": "Defeat three enemies without damage.",
+        "points": 10,
+        "badge_sha256": "da6c51ba685227468e9055c6fa05ea9d3f28e1d339201b2970c49b393197c239"
+      },
+      {
+        "id": "6",
+        "title": "Laboratory Master",
+        "description": "Reach level three with at least twenty coins and full health.",
+        "points": 10,
+        "badge_sha256": "ecc63a8ab6f2ab1e4a426fafa51b6bf6b4853f5f2597e66b3c6ff04a2276052f"
+      }
+    ]
+  }
+}

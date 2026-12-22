@@ -59,6 +59,7 @@ def main():
     parser.add_argument("rom", type=Path)
     parser.add_argument("out", type=Path)
     parser.add_argument("--layout", choices=("treefrogui", "cubegm"), default="treefrogui")
+    parser.add_argument("--bundled", action="store_true", help="omit test player and capability")
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=False)
     lab = HERE.parent / "achievement-laboratory"
@@ -103,11 +104,12 @@ def main():
     document("metadata", f"metadata/v1/{GAME}/{SET['namespace']}/{SET['set_id']}/1.json",
              {"set": SET, "game_id": GAME, "source": "original-local",
               "metadata_only": True, "achievements": rows})
-    document("profile", f"players/v1/{PROFILE}.json", {"profile_id": PROFILE, "display_name": "Trail Test Player"})
-    document("selection", "players/v1/selected.json", {"profile_id": PROFILE})
-    with ZipFile(CONTRACT / "fixtures/reference-sd.zip") as reference:
-        capability, = [name for name in reference.namelist() if "/capabilities/" in name]
-        put(capability, reference.read(capability))
+    if not args.bundled:
+        document("profile", f"players/v1/{PROFILE}.json", {"profile_id": PROFILE, "display_name": "Trail Test Player"})
+        document("selection", "players/v1/selected.json", {"profile_id": PROFILE})
+        with ZipFile(CONTRACT / "fixtures/reference-sd.zip") as reference:
+            capability, = [name for name in reference.namelist() if "/capabilities/" in name]
+            put(capability, reference.read(capability))
     manifest = "".join(f"{hashlib.sha256(p.read_bytes()).hexdigest()}  {p.relative_to(args.out).as_posix()}\n"
                        for p in sorted(args.out.rglob("*")) if p.is_file())
     put("SHA256SUMS", manifest.encode())

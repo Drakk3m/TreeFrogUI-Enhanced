@@ -2,3 +2,6 @@
 Makefile text eol=lf
 Makefile.* text eol=lf
 *.mk text eol=lf
+
+diagnostics/achievement-platformer/reference-data/**/*.json text eol=lf
+diagnostics/achievement-platformer/SHA256SUMS text eol=lf

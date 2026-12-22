@@ -1,0 +1,14 @@
+{
+  "kind": "identity",
+  "version": 1,
+  "payload": {
+    "game_id": "6c62ffec-a74b-4c3a-99ca-918a46bca0f1",
+    "platform": "fc",
+    "content": {
+      "console_id": 7,
+      "method": "raw-sha256-v1",
+      "sha256": "f30cc0e718e759e4a15037c5e51f9eb2008f1131dca751b6cc0a87306a68c8cb"
+    },
+    "rom_path": "roms/FC/r36sx_treasure_trail.nes"
+  }
+}

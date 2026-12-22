@@ -1,6 +1,6 @@
 # R36SX Treasure Trail
 
-Original Mapper 0 platformer for the R36SX Offline Achievements diagnostic set. The cartridge runs on native NES emulation and uses no achievement API. The offline evaluator can observe the six original laboratory conditions from ordinary gameplay. The original laboratory binaries and save data are independent of this cartridge.
+Bundled original Mapper 0 reference game for R36SX Enhanced. Its diagnostic achievement namespace remains separate from official RetroAchievements statistics. The cartridge runs on native NES emulation and uses no achievement API. The offline evaluator can observe the six original laboratory conditions from ordinary gameplay. The original laboratory binaries and save data are independent of this cartridge.
 
 The title screen has a hand-drawn tile plaque and a high-contrast five-by-seven font shared with the HUD. Each stage uses a different NES palette, with a forest, violet catacombs and ember-colored keep. Two bands of scenery travel against the player's horizontal movement at one-quarter and one-half speed. The background uses NES sprites behind the playfield while the platforms and HUD remain fixed.
 
@@ -61,8 +61,10 @@ The ABI has a dedicated linker segment. General zero-page variables start at $00
 
 The test asset namespace is diagnostic.r36sx-platformer and the set is nes-treasure-trail, revision 1. The contract revision is e0c5a49f391759974315fcde426c9ad666fadd5a. The canonical platform is fc in both layouts. The fixture generator chooses only the physical locator based on the requested layout and binds definitions to the built ROM SHA-256. Its player is a separate test profile. The fixture contains no progress file. It does not grant executable support to CubeGM or the old hardcoded laboratory evaluator.
 
-## Physical acceptance and PR scope
+## Distribution and acceptance
 
-Use a dedicated test clone with the generalized runtime and approved FCEUmm. Run the existing seal diagnostic first. Check title, controls, all three screens, healing and six in-game notifications. Exit and verify that gallery and Home show the expected local diagnostic result, then reboot and confirm there are no duplicated unlocks. This fixture's selected profile is for isolated testing. Preserve an existing card's profile selection and progress by leaving the primary card untouched.
+The ordinary release build stages the original ROM, its six external definitions, metadata and badges into the normal NES library. `make_fixture.py --bundled` excludes synthetic player profiles, selection, capabilities and progress. For achievement evaluation, export a Studio-owned player to the test card. The accepted FCEUmm core remains required. See LICENSE.md and SHA256SUMS for redistribution and reproducibility.
 
-The proposed PR adds only this fixture and its test tooling. The host route finished with 24 coins, nine defeats and 100 HP. All six original rcheevos conditions fired for 36 points. The generalized MIPS replay persisted and recovered all six on restart. The physical console, actual SD timing and physical audio/display remain unverified.
+RA-K07 passed 21/21 physical acceptance checks on stock firmware. The original ROM SHA-256 is `f30cc0e718e759e4a15037c5e51f9eb2008f1131dca751b6cc0a87306a68c8cb`. RA-K09 subsequently reproduced all six unlocks through the generic runtime with the approved MIPS core in QEMU and recovered all six on restart without new events. Physical acceptance of the new integration remains pending.
+
+Use a dedicated test clone. Run RA Diagnostics, open the game through NES, play the route, exit and inspect its gallery. Restart and verify durable progress, and confirm repeat play adds no duplicate unlocks. Keep the original RA-K07 reference archive unchanged for rollback. The seal diagnostic is expected to fail on the tested stock kernel, while the private buffer protection probe should pass.

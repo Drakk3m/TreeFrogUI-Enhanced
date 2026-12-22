@@ -16,6 +16,10 @@ PREFIX="${MIPS:-$TOOLCHAIN/opt/ext-toolchain/bin/mips-mti-linux-gnu-}"
 SYSROOT="${SYSROOT:-$TOOLCHAIN/mipsel-buildroot-linux-gnu/sysroot}"
 MIPS="$PREFIX"
 export WORK_ROOT TOOLCHAIN MIPS SYSROOT
+export RA_V1_PICOARCH="$PICOARCH_ROOT"
+: "${RA_V1_RCHEEVOS:?set pinned rcheevos v12.3.0 checkout}"
+export RA_V1_RCHEEVOS
+export RA_V1_ENHANCED_COMMON="$FROGUI_ROOT/common"
 DSPERATE_SHA256=${DSPERATE_SHA256:-39c080709be1dca0056613b4f548aaffb1f0aaf18c1c988cdad3f37251e206a8}
 J2ME_HEAP_BYTES=${J2ME_HEAP_BYTES:-8388608}
 SOURCE_ID=$(git -C "$ROOT" rev-parse --short=7 HEAD)
