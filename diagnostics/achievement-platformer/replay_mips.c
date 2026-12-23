@@ -1,7 +1,8 @@
 /* Main for the existing PicoArch headless adapter. Included by replay_mips.sh. */
 int main(int argc, char **argv)
 {
-    assert(argc == 4);
+    assert(argc == 4 || (argc == 5 && !strcmp(argv[4], "inactive")));
+    bool expect_active = argc == 4;
     void *handle = core_load_library(argv[1], RTLD_NOW | RTLD_LOCAL);
     if (!handle) { fprintf(stderr, "%s\n", dlerror()); return 1; }
     assert(strlen(argv[1]) < sizeof core_path);
@@ -12,7 +13,9 @@ int main(int argc, char **argv)
     SET(audio_sample_batch, batch); SET(input_poll, poll); SET(input_state, input);
     core_load();
     content = content_init(argv[2]);
-    assert(content && core_load_content(content) == 0 && ra_lab_active());
+    assert(content && core_load_content(content) == 0);
+    assert(ra_lab_active() == expect_active);
+    printf("RA activation expected=%d actual=%d\n", expect_active, ra_lab_active());
     FILE *input_trace = fopen(argv[3], "rb");
     assert(input_trace);
     for (;;) {

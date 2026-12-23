@@ -1,32 +1,30 @@
 #define _GNU_SOURCE
 #include <errno.h>
 #include <fcntl.h>
-#include <linux/fb.h>
+#include <signal.h>
+#include <sys/resource.h>
+#include <time.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/ioctl.h>
-#include <sys/ipc.h>
-#include <sys/mman.h>
-#include <sys/shm.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
 #include "font.h"
 
-#ifndef RA_TEST
+#ifndef CARD
 #define CARD "/mnt/sdcard"
+#endif
 #define CHECK CARD "/roms/ports/.ra-kernel-stock/run.sh"
 #define REPORTS CARD "/RA-diagnostics-reports"
-#endif
 
 enum { CAPTURE = 8192, COLS = 58, PAGE = 11 };
 struct result {
     char output[CAPTURE + 1], error[CAPTURE + 1];
     int code, signal, capture_error;
-    bool complete, pass;
+    bool complete, pass, timed_out;
 };
 
 static bool collect(FILE *stream, char *text)
@@ -37,6 +35,17 @@ static bool collect(FILE *stream, char *text)
     return !ferror(stream) && fgetc(stream) == EOF && !ferror(stream);
 }
 
+#ifndef RA_CHECK_TIMEOUT_MS
+#define RA_CHECK_TIMEOUT_MS 12000
+#endif
+
+static long long monotonic_ms(void)
+{
+    struct timespec now;
+    if (clock_gettime(CLOCK_MONOTONIC, &now)) return -1;
+    return (long long)now.tv_sec * 1000 + now.tv_nsec / 1000000;
+}
+
 static void run_check(const char *binary, struct result *r)
 {
     r->code = -1;
@@ -45,40 +54,54 @@ static void run_check(const char *binary, struct result *r)
         r->capture_error = errno;
         goto done;
     }
+    int out_fd = fileno(output), err_fd = fileno(error);
     pid_t child = fork();
     if (!child) {
-        if (dup2(fileno(output), STDOUT_FILENO) < 0 ||
-            dup2(fileno(error), STDERR_FILENO) < 0) _exit(125);
-        fclose(output);
-        fclose(error);
+        setpgid(0, 0);
+        struct rlimit limit = {CAPTURE + 1, CAPTURE + 1};
+        if (setrlimit(RLIMIT_FSIZE, &limit) || dup2(out_fd, STDOUT_FILENO) < 0 ||
+            dup2(err_fd, STDERR_FILENO) < 0) _exit(125);
+        close(out_fd);
+        close(err_fd);
         execl(binary, binary, (char *)NULL);
-        int reason = errno;
-        dprintf(STDERR_FILENO, "Cannot execute ra-seal-diag: errno=%d (%s)\n",
-                reason, strerror(reason));
-        _exit(reason == ENOENT ? 127 : 126);
+        _exit(errno == ENOENT ? 127 : 126);
     }
     if (child < 0) {
         r->capture_error = errno;
         goto done;
     }
-    int status;
-    pid_t waited;
-    do { waited = waitpid(child, &status, 0); } while (waited < 0 && errno == EINTR);
-    if (waited < 0) {
-        r->capture_error = errno;
-        goto done;
+    setpgid(child, child);
+    int status = 0;
+    pid_t waited = 0;
+    long long start = monotonic_ms();
+    while (!waited) {
+        waited = waitpid(child, &status, WNOHANG);
+        if (waited < 0 && errno == EINTR) { waited = 0; continue; }
+        if (waited) break;
+        long long now = monotonic_ms();
+        if (start < 0 || now < 0 || now - start >= RA_CHECK_TIMEOUT_MS) {
+            r->timed_out = true;
+            kill(-child, SIGKILL);
+            kill(child, SIGKILL);
+            for (unsigned attempt = 0; attempt < 20 && !waited; ++attempt) {
+                waited = waitpid(child, &status, WNOHANG);
+                if (waited < 0 && errno == EINTR) waited = 0;
+                if (!waited) usleep(10000);
+            }
+            break;
+        }
+        usleep(20000);
     }
-    if (WIFEXITED(status)) r->code = WEXITSTATUS(status);
-    if (WIFSIGNALED(status)) r->signal = WTERMSIG(status);
+    if (waited == child) {
+        if (WIFEXITED(status)) r->code = WEXITSTATUS(status);
+        if (WIFSIGNALED(status)) r->signal = WTERMSIG(status);
+    } else r->capture_error = r->timed_out ? ETIMEDOUT : errno;
     bool full_output = collect(output, r->output);
     bool full_error = collect(error, r->error);
-    r->complete = full_output && full_error;
+    r->complete = waited == child && !r->timed_out && full_output && full_error;
     unsigned passed = 0;
     const char *line = r->output;
-    while ((line = strstr(line, " result=PASS\n"))) {
-        ++passed;
-        ++line;
-    }
+    while ((line = strstr(line, " result=PASS\n"))) { ++passed; ++line; }
     r->pass = r->code == 0 && r->complete && passed == 2 &&
               !strstr(r->output, "result=FAIL") && !*r->error;
 done:
@@ -99,10 +122,10 @@ static bool write_report(const char *folder, const struct result *r, char path[5
     if (report) {
         saved = fprintf(report, "R36SX RA diagnostics\n"
             "Seal verdict: %s\nExit code: %d\nSignal: %d\n"
-            "Capture complete: %s\nCapture errno: %d\n\n"
+            "Capture complete: %s\nCapture errno: %d\nTimed out: %s\n\n"
             "[stdout]\n%s\n[stderr]\n%s\n",
             r->pass ? "PASS" : "FAIL", r->code, r->signal,
-            r->complete ? "yes" : "no", r->capture_error,
+            r->complete ? "yes" : "no", r->capture_error, r->timed_out ? "yes" : "no",
             *r->output ? r->output : "(empty)",
             *r->error ? r->error : "(empty)") >= 0 &&
             fflush(report) == 0 && fsync(fd) == 0;
@@ -116,6 +139,9 @@ static bool write_report(const char *folder, const struct result *r, char path[5
 #ifndef RA_TEST
 static bool card_mounted(void)
 {
+#ifdef RA_TEST_CARD
+    return true;
+#else
     FILE *mounts = fopen("/proc/mounts", "r");
     if (!mounts) return false;
     char line[2048], mountpoint[512], flags[512];
@@ -129,58 +155,51 @@ static bool card_mounted(void)
     }
     fclose(mounts);
     return writable;
+#endif
 }
 
-static struct fb_var_screeninfo var;
-static struct fb_fix_screeninfo fix;
-static unsigned char *pixels;
-static unsigned bpp;
-
-static bool field(struct fb_bitfield channel)
-{
-    return channel.length > 0 && channel.length <= 8 &&
-           channel.offset <= var.bits_per_pixel - channel.length && !channel.msb_right;
-}
-
-static bool screen_open(void)
-{
-    int fd = open("/dev/fb0", O_RDWR | O_CLOEXEC);
-    if (fd < 0) return false;
-    bool ok = !ioctl(fd, FBIOGET_VSCREENINFO, &var) && !ioctl(fd, FBIOGET_FSCREENINFO, &fix) &&
-        fix.type == FB_TYPE_PACKED_PIXELS && (var.bits_per_pixel == 16 || var.bits_per_pixel == 32) &&
-        var.xres >= 320 && var.yres >= 240 && var.xres <= 1920 && var.yres <= 1920 &&
-        field(var.red) && field(var.green) && field(var.blue);
-    bpp = var.bits_per_pixel / 8;
-    uint64_t x_end = (uint64_t)var.xoffset + var.xres, y_end = (uint64_t)var.yoffset + var.yres;
-    ok = ok && x_end <= var.xres_virtual && y_end <= var.yres_virtual &&
-         x_end * bpp <= fix.line_length &&
-         (y_end - 1) * fix.line_length + x_end * bpp <= fix.smem_len;
-    void *mapping = ok ? mmap(NULL, fix.smem_len, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0) : MAP_FAILED;
-    close(fd);
-    if (mapping == MAP_FAILED) return false;
-    pixels = mapping;
-    return true;
-}
+#include <pthread.h>
+#include "libretro.h"
+static uint16_t framebuffer[640 * 480];
+static retro_environment_t environment;
+static retro_video_refresh_t video;
+static retro_input_poll_t poll_input;
+static retro_input_state_t input;
+static struct result result;
+static char report_path[512];
+static bool saved, worker_started, ready, first_frame, rendered_result;
+static pthread_t worker;
+static size_t page;
+static unsigned previous;
 
 static uint32_t color(unsigned r, unsigned g, unsigned b)
 {
-    uint32_t result = ((r >> (8 - var.red.length)) << var.red.offset) |
-        ((g >> (8 - var.green.length)) << var.green.offset) |
-        ((b >> (8 - var.blue.length)) << var.blue.offset);
-    if (field(var.transp)) result |= ((1u << var.transp.length) - 1) << var.transp.offset;
-    return result;
+    return ((r >> 3) << 11) | ((g >> 2) << 5) | (b >> 3);
 }
 
 static void rect(unsigned x, unsigned y, unsigned w, unsigned h, uint32_t ink)
 {
-    unsigned x1 = (x + w) * var.xres / 640, y1 = (y + h) * var.yres / 480;
-    x = x * var.xres / 640;
-    y = y * var.yres / 480;
-    for (; y < y1 && y < var.yres; ++y)
-        for (unsigned col = x; col < x1 && col < var.xres; ++col) {
-            size_t offset = (size_t)(var.yoffset + y) * fix.line_length + (var.xoffset + col) * bpp;
-            memcpy(pixels + offset, &ink, bpp);
+    for (unsigned row = y; row < y + h && row < 480; ++row)
+        for (unsigned col = x; col < x + w && col < 640; ++col)
+            framebuffer[row * 640 + col] = (uint16_t)ink;
+}
+
+static void startup_log(const char *message)
+{
+    if (!card_mounted()) return;
+    if (mkdir(REPORTS, 0700) && errno != EEXIST) return;
+    int dir = open(REPORTS, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+    if (dir < 0) return;
+    int fd = openat(dir, "startup.log", O_WRONLY | O_APPEND | O_CREAT | O_NOFOLLOW | O_CLOEXEC, 0600);
+    if (fd >= 0) {
+        struct stat st;
+        if (!fstat(fd, &st) && S_ISREG(st.st_mode) && st.st_size < 16384) {
+            dprintf(fd, "%s\n", message);
+            fsync(fd);
         }
+        close(fd);
+    }
+    close(dir);
 }
 
 static void text(unsigned x, unsigned y, const char *message, uint32_t ink, unsigned scale)
@@ -212,10 +231,13 @@ static void draw(const struct result *r, bool saved, const char *report, size_t 
     uint32_t status = r->pass ? color(120, 233, 155) : color(255, 135, 132);
     rect(0, 0, 640, 480, backdrop);
     rect(0, 0, 640, 114, band);
-    text(24, 12, "R36SX  /  RA STOCK KERNEL PROBE", ink, 1);
-    text(24, 39, r->pass ? "PASS" : "FAIL", status, 2);
+    text(24, 12, "R36SX  /  RA DIAGNOSTICS", ink, 1);
+    text(24, 39, r->pass ? "SEAL PASS" : "SEAL FAIL", status, 2);
     char msg[128];
-    if (r->signal) snprintf(msg, sizeof msg, "Terminated by signal %d", r->signal);
+    if (r->timed_out) snprintf(msg, sizeof msg, "Diagnostic timed out");
+    else if (strstr(r->output, "profile=missing or invalid")) snprintf(msg, sizeof msg, "Export player from ROM Studio");
+    else if (r->code == 126 || r->code == 127) snprintf(msg, sizeof msg, "Cannot execute diagnostic helper");
+    else if (r->signal) snprintf(msg, sizeof msg, "Terminated by signal %d", r->signal);
     else snprintf(msg, sizeof msg, "Diagnostic exit code: %d", r->code);
     text(24, 86, msg, ink, 1);
     char combined[2 * CAPTURE + 256];
@@ -250,62 +272,114 @@ static size_t last_page(const struct result *r)
     return lines ? (lines - 1) / PAGE : 0;
 }
 
-static void view(const struct result *r, bool saved, const char *path)
+static void *check_worker(void *unused)
 {
-    if (!screen_open()) {
-        fputs("RA Seal Diagnostic: framebuffer unavailable; check the SD report.\n", stderr);
+    (void)unused;
+    startup_log("check worker started");
+    run_check(CHECK, &result);
+    saved = card_mounted() && write_report(REPORTS, &result, report_path);
+    startup_log(saved ? "report persisted" : "report could not be saved");
+    __atomic_store_n(&ready, true, __ATOMIC_RELEASE);
+    return NULL;
+}
+
+void retro_set_environment(retro_environment_t cb) { environment = cb; }
+void retro_set_video_refresh(retro_video_refresh_t cb) { video = cb; }
+void retro_set_input_poll(retro_input_poll_t cb) { poll_input = cb; }
+void retro_set_input_state(retro_input_state_t cb) { input = cb; }
+void retro_set_audio_sample(retro_audio_sample_t cb) { (void)cb; }
+void retro_set_audio_sample_batch(retro_audio_sample_batch_t cb) { (void)cb; }
+unsigned retro_api_version(void) { return RETRO_API_VERSION; }
+void retro_init(void) { startup_log("Libretro diagnostic initialized"); }
+void retro_get_system_info(struct retro_system_info *info)
+{
+    *info = (struct retro_system_info){"RA Diagnostics", "1.1", "sh", true, false};
+}
+void retro_get_system_av_info(struct retro_system_av_info *info)
+{
+    *info = (struct retro_system_av_info){{640, 480, 640, 480, 4.0f / 3.0f}, {60.0, 48000.0}};
+}
+bool retro_load_game(const struct retro_game_info *game)
+{
+    (void)game;
+    memset(&result, 0, sizeof result);
+    memset(report_path, 0, sizeof report_path);
+    saved = ready = first_frame = rendered_result = false;
+    page = previous = 0;
+    enum retro_pixel_format format = RETRO_PIXEL_FORMAT_RGB565;
+    if (!environment || !environment(RETRO_ENVIRONMENT_SET_PIXEL_FORMAT, &format)) {
+        startup_log("RGB565 negotiation failed");
+        return false;
+    }
+    rect(0, 0, 640, 480, color(13, 22, 36));
+    text(24, 24, "R36SX / RA DIAGNOSTICS", color(240, 247, 255), 1);
+    text(24, 90, "Checking firmware, core and profile...", color(240, 247, 255), 1);
+    text(24, 448, "Please wait (up to 12 seconds)", color(255, 185, 120), 1);
+    startup_log("RGB565 negotiated; waiting for first frame");
+    return true;
+}
+void retro_run(void)
+{
+    if (!first_frame) {
+        first_frame = true;
+        video(framebuffer, 640, 480, 640 * sizeof(uint16_t));
+        startup_log("first RGB565 frame submitted");
+        worker_started = pthread_create(&worker, NULL, check_worker, NULL) == 0;
+        if (!worker_started) {
+            result.code = -1;
+            strcpy(result.error, "Cannot start diagnostic worker");
+            __atomic_store_n(&ready, true, __ATOMIC_RELEASE);
+        }
         return;
     }
-    draw(r, saved, path, 0);
-    key_t key = ftok("/tmp/joy_key", 'a');
-    int id = key == (key_t)-1 ? -1 : shmget(key, sizeof(uint32_t), 0444);
-    void *memory = id < 0 ? (void *)-1 : shmat(id, NULL, SHM_RDONLY);
-    if (memory == (void *)-1) {
-        rect(0, 444, 640, 36, color(22, 38, 58));
-        text(24, 448, "Controller unavailable. Returning in 15 seconds.", color(255, 185, 120), 1);
-        sleep(15);
-    } else {
-        const volatile uint32_t *state = memory;
-        uint32_t previous = *state;
-        size_t page = 0, end = last_page(r);
-        for (;;) {
-            uint32_t now = *state, pressed = now & ~previous;
-            previous = now;
-            if (pressed & ((1u << 14) | (1u << 3))) break;
-            size_t target = page;
-            if ((pressed & (1u << 4)) && page) --target;
-            if ((pressed & (1u << 6)) && page < end) ++target;
-            if (target != page) draw(r, saved, path, page = target);
-            usleep(25000);
+    poll_input();
+    unsigned now = 0;
+    const unsigned keys[] = {RETRO_DEVICE_ID_JOYPAD_B, RETRO_DEVICE_ID_JOYPAD_START,
+                             RETRO_DEVICE_ID_JOYPAD_UP, RETRO_DEVICE_ID_JOYPAD_DOWN};
+    for (unsigned i = 0; i < sizeof keys / sizeof keys[0]; ++i)
+        if (input(0, RETRO_DEVICE_JOYPAD, 0, keys[i])) now |= 1u << i;
+    unsigned pressed = now & ~previous;
+    previous = now;
+    if (__atomic_load_n(&ready, __ATOMIC_ACQUIRE)) {
+        if (!rendered_result) {
+            rendered_result = true;
+            draw(&result, saved, report_path, page);
+            startup_log("result frame prepared");
         }
-        shmdt(memory);
+        if (pressed & 3u) { environment(RETRO_ENVIRONMENT_SHUTDOWN, NULL); return; }
+        size_t next = page;
+        if ((pressed & 4u) && next) --next;
+        if ((pressed & 8u) && next < last_page(&result)) ++next;
+        if (next != page) draw(&result, saved, report_path, page = next);
     }
-    munmap(pixels, fix.smem_len);
+    video(framebuffer, 640, 480, 640 * sizeof(uint16_t));
 }
-#endif
-
+void retro_unload_game(void)
+{
+    if (worker_started) { pthread_join(worker, NULL); worker_started = false; }
+    startup_log("Libretro diagnostic unloaded");
+}
+void retro_deinit(void) { if (worker_started) retro_unload_game(); }
+void retro_reset(void) {}
+void retro_set_controller_port_device(unsigned port, unsigned device) { (void)port; (void)device; }
+unsigned retro_get_region(void) { return RETRO_REGION_NTSC; }
+size_t retro_serialize_size(void) { return 0; }
+bool retro_serialize(void *data, size_t size) { (void)data; (void)size; return false; }
+bool retro_unserialize(const void *data, size_t size) { (void)data; (void)size; return false; }
+void retro_cheat_reset(void) {}
+void retro_cheat_set(unsigned index, bool enabled, const char *code) { (void)index; (void)enabled; (void)code; }
+bool retro_load_game_special(unsigned type, const struct retro_game_info *info, size_t count)
+{ (void)type; (void)info; (void)count; return false; }
+void *retro_get_memory_data(unsigned id) { (void)id; return NULL; }
+size_t retro_get_memory_size(unsigned id) { (void)id; return 0; }
+#else
 int main(int argc, char **argv)
 {
-#ifdef RA_TEST
     if (argc != 3) return 2;
-    const char *binary = argv[1], *reports = argv[2];
-#else
-    (void)argc;
-    (void)argv;
-    const char *binary = CHECK, *reports = REPORTS;
-#endif
     static struct result result;
-    run_check(binary, &result);
-    char report[512] = "";
-#ifdef RA_TEST
-    bool saved = write_report(reports, &result, report);
-#else
-    bool saved = card_mounted() && write_report(reports, &result, report);
-#endif
-    fprintf(stderr, "RA Seal Diagnostic: %s; exit=%d; report=%s\n",
-            result.pass ? "PASS" : "FAIL", result.code, saved ? report : "not confirmed");
-#ifndef RA_TEST
-    view(&result, saved, report);
-#endif
+    run_check(argv[1], &result);
+    char path[512] = "";
+    bool saved = write_report(argv[2], &result, path);
     return result.pass && saved ? 0 : 1;
 }
+#endif

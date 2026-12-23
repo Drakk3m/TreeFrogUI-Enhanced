@@ -10,7 +10,7 @@ sys="$TOOLCHAIN/mipsel-buildroot-linux-gnu/sysroot"
 cc="$TOOLCHAIN/opt/ext-toolchain/bin/mips-mti-linux-gnu-gcc"
 flags=(-march=mips32r2 -mabi=32 -mfp32 -mhard-float -EL "--sysroot=$sys" -O2 -ffunction-sections -fdata-sections -Wl,--gc-sections)
 mkdir -p "$out"
-"$cc" "${flags[@]}" "$here/stock_app.c" -o "$out/stock-app"
+"$cc" "${flags[@]}" -fPIC -shared -I"$root" "$here/stock_app.c" -pthread -o "$out/stock-app"
 "$cc" "${flags[@]}" "$RA_V1_PICOARCH/tools/ra_seal_diag.c" -o "$out/ra-seal-diag"
 "$cc" "${flags[@]}" -DRA_V1_FRONTEND -I"$RA_V1_PICOARCH" -I"$root/common" -I"$RA_V1_RCHEEVOS/include" \
     "$here/stock_probe.c" "$RA_V1_PICOARCH/ra_v1_launch.c" "$RA_V1_PICOARCH/ra_v1_progress.c" "$RA_V1_PICOARCH/ra_v1_nes.c" \

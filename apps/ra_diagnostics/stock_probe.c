@@ -118,7 +118,14 @@ static void contract_status(void)
         int local = ra_v1_view_total(root, false);
         int diagnostic = ra_v1_view_total(root, true);
         printf("Validated durable local count=%d diagnostic=%d (-1 unknown)\n", local, diagnostic);
+        struct ra_v1_view reference;
+        if (ra_v1_view_open(root, "/mnt/sdcard/roms/FC/r36sx_treasure_trail.nes", &reference)) {
+            printf("Treasure Trail definitions=%u durable=%u progress_known=%s\n",
+                   reference.count, reference.unlocked, reference.known ? "yes" : "no");
+            ra_v1_view_close(&reference);
+        } else puts("Treasure Trail package is unavailable or invalid.");
     }
+    if (!valid) puts("ACTION: Select or create a player in ROM Studio; export through Review Changes / Apply.");
     puts("Storage probe used read-only access; no snapshot was written.");
 }
 
