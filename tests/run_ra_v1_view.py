@@ -56,3 +56,14 @@ for field in ("profile", "variant", "revision"):
                                      separators=(",", ":")).encode()).hexdigest()
     run("wrong " + field, baseline | {latest: json.dumps(data).encode()}, -1, diagnostic=-1)
 run("no external package", {lab: baseline[lab]}, -2, diagnostic=-1)
+
+# Presentation uses the same validated definition even when evaluation cannot
+# admit its memory reads, and does not require a selected player.
+definition = next(name for name in baseline if "/definitions/v1/" in name)
+unsupported = json.loads(baseline[definition])
+unsupported["payload"]["achievements"][0]["condition"] = "0xH2000=1"
+unsupported["sha256"] = hashlib.sha256(json.dumps(
+    unsupported["payload"], sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+run("unsupported condition and no player still show metadata",
+    {name: data for name, data in baseline.items() if "/players/v1/" not in name}
+    | {definition: json.dumps(unsupported).encode()}, -1, diagnostic=-1)
