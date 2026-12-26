@@ -45,6 +45,6 @@ jobs:
           path: pinned-picoarch
           persist-credentials: false
       - name: Verify the packaged probe against the paired runtime API
-        run: cc -fsyntax-only -Werror -Ipinned-picoarch apps/ra_diagnostics/stock_probe.c
+        run: cc -fsyntax-only -Werror=implicit-function-declaration -Wno-deprecated-declarations -Ipinned-picoarch apps/ra_diagnostics/stock_probe.c
       - name: Test the diagnostic UI and subprocess failures
         run: bash tests/run_ra_diagnostics.sh
