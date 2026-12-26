@@ -12,7 +12,7 @@ flags=(-march=mips32r2 -mabi=32 -mfp32 -mhard-float -EL "--sysroot=$sys" -O2 -ff
 mkdir -p "$out"
 "$cc" "${flags[@]}" -fPIC -shared -I"$root" "$here/stock_app.c" -pthread -o "$out/stock-app"
 "$cc" "${flags[@]}" "$RA_V1_PICOARCH/tools/ra_seal_diag.c" -o "$out/ra-seal-diag"
-"$cc" "${flags[@]}" -DRA_V1_FRONTEND -I"$RA_V1_PICOARCH" -I"$root/common" -I"$RA_V1_RCHEEVOS/include" \
+"$cc" "${flags[@]}" -DRA_V1_FRONTEND -I"$RA_V1_PICOARCH" -I"$root/common" -I"$RA_V1_RCHEEVOS/include" -I"$RA_V1_RCHEEVOS/src/rcheevos" \
     "$here/stock_probe.c" "$RA_V1_PICOARCH/ra_v1_launch.c" "$RA_V1_PICOARCH/ra_v1_progress.c" "$RA_V1_PICOARCH/ra_v1_nes.c" \
     "$RA_V1_PICOARCH/third-party/utf8proc/utf8proc.c" "$RA_V1_RCHEEVOS"/src/rcheevos/*.c \
     "$RA_V1_RCHEEVOS/src/rc_compat.c" "$RA_V1_RCHEEVOS/src/rc_util.c" "$RA_V1_RCHEEVOS/src/rhash/md5.c" \

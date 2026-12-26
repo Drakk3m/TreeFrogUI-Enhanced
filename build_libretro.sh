@@ -80,7 +80,7 @@ if [ -n "$RA_V1_PICOARCH" ] || [ -n "$RA_V1_RCHEEVOS" ]; then
     : "${RA_V1_RCHEEVOS:?Set RA_V1_RCHEEVOS to pinned rcheevos v12.3.0}"
     test -f "$RA_V1_PICOARCH/ra_v1_view.h"
     test -f "$RA_V1_RCHEEVOS/include/rc_runtime_types.h"
-    CFLAGS="$CFLAGS -DFROGUI_RA_V1 -DRA_V1_FRONTEND -I$RA_V1_PICOARCH -I$RA_V1_RCHEEVOS/include"
+    CFLAGS="$CFLAGS -DFROGUI_RA_V1 -DRA_V1_FRONTEND -I$RA_V1_PICOARCH -I$RA_V1_RCHEEVOS/include -I$RA_V1_RCHEEVOS/src/rcheevos"
     RA_V1_SRCS="$RA_V1_PICOARCH/ra_v1_launch.c $RA_V1_PICOARCH/ra_v1_progress.c $RA_V1_PICOARCH/ra_v1_nes.c $RA_V1_PICOARCH/third-party/utf8proc/utf8proc.c $RA_V1_RCHEEVOS/src/rcheevos/*.c $RA_V1_RCHEEVOS/src/rc_compat.c $RA_V1_RCHEEVOS/src/rc_util.c $RA_V1_RCHEEVOS/src/rhash/md5.c"
     LDLIBS="$SYSROOT/usr/lib/libcrypto.a -lpng16 -lz $LDLIBS"
 fi
