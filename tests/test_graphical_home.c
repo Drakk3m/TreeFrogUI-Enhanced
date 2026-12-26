@@ -57,7 +57,7 @@ int __wrap_rename(const char *old_path, const char *new_path) {
 void __wrap_sync(void) { }
 
 static char test_legacy_icon[512];
-static const char legacy_icon[] = "/mnt/sdcard/frogui/system-icons/NoArtwork.png";
+static const char legacy_icon[] = "/mnt/sdcard/frogui/system-icons/FC.png";
 static bool measure_allocations;
 static size_t allocations, allocation_bytes, largest_allocation;
 
@@ -542,7 +542,7 @@ static void test_enhanced_art(const char *root) {
     settings_wallpaper_idx = 0;
     SystemIcon *enhanced_icon = system_icon_get("AFirst");
     assert(enhanced_icon && strcmp(enhanced_icon->path, "icon.png") == 0);
-    SystemIcon *fallback_icon = system_icon_get("NoArtwork");
+    SystemIcon *fallback_icon = system_icon_get("FC");
     assert(fallback_icon && strcmp(fallback_icon->path, legacy_icon) == 0);
     strcpy(current_path, ROMS_PATH);
     prepare_cover_placeholder();
@@ -589,7 +589,7 @@ static void test_enhanced_art(const char *root) {
     load_banner_for_view("AFirst", false, false); /* same resolved backdrop */
     measure_allocations = false;
     assert(allocations == 0 && banner_is_loaded() && !banner_is_animating());
-    load_banner_for_view("NoArtwork", false, false); /* corrupt per-platform art */
+    load_banner_for_view("FC", false, false); /* corrupt per-platform art */
     assert(banner_is_loaded() && !banner_is_animating());
     assert(framebuffer[0] == 0xf800);
     settings_backgrounds = 0;
@@ -1000,7 +1000,7 @@ static void test_coverflow(const char *root) {
         strcpy(current_path, ROMS_PATH);
         prepare_enhanced_library(false);
         for (int slot = 0; slot < BOXART_FLOW_SLOTS; slot++) assert(!boxart_cache[slot].path[0]);
-        assert(snprintf(current_path, sizeof current_path, "%s/NoArtwork", root) < (int)sizeof current_path);
+        assert(snprintf(current_path, sizeof current_path, "%s/FC", root) < (int)sizeof current_path);
         entry_count = pass;
         selected_index = 0;
         prepare_enhanced_library(true);
@@ -1300,11 +1300,11 @@ static void ra_game_fixture(const char *root, bool create) {
            (int)sizeof path);
     char rom[1024], identity[1024];
     struct stat st;
-    assert(snprintf(rom, sizeof rom, "%s/NoArtwork/Example.nes", root) < (int)sizeof rom);
+    assert(snprintf(rom, sizeof rom, "%s/FC/Example.nes", root) < (int)sizeof rom);
     assert(stat(rom, &st) == 0);
     assert(snprintf(identity, sizeof identity,
         "{\"Other/Rom.NES\":{\"size\":1,\"metadata_only\":true},"
-        "\"NoArtwork/Example.nes\":{\"platform\":\"NoArtwork\",\"console_id\":7,"
+        "\"FC/Example.nes\":{\"platform\":\"FC\",\"console_id\":7,"
         "\"game_id\":40,\"ra_hash\":\"0123456789abcdef0123456789abcdef\","
         "\"method\":\"rcheevos_compatible\",\"size\":0,\"mtime_ns\":%lld,"
         "\"metadata_only\":true}}", (long long)st.st_mtime * 1000000000LL) < (int)sizeof identity);
@@ -1451,7 +1451,7 @@ static void test_apps_coverflow(const char *root) {
 static void test_enhanced_collections(const char *root) {
     char first[MAX_PATH_LEN], second[MAX_PATH_LEN], capture[MAX_PATH_LEN], folder[MAX_PATH_LEN];
     snprintf(first, sizeof first, "%s/AFirst/First.nes", root);
-    snprintf(second, sizeof second, "%s/NoArtwork/Example.nes", root);
+    snprintf(second, sizeof second, "%s/FC/Example.nes", root);
     snprintf(test_p9_favorites, sizeof test_p9_favorites, "%s/.favorites", root);
     snprintf(test_p9_history, sizeof test_p9_history, "%s/.history", root);
     write_fixture(test_p9_favorites, "");
@@ -1616,6 +1616,39 @@ static void test_portable_details(const char *root) {
     stop_details_portable_metadata();
     free(frame);
 }
+#if defined(FROGUI_RA_V1)
+static void test_durable_gallery_and_home(const char *root) {
+    char path[MAX_PATH_LEN];
+    assert(snprintf(path, sizeof path, "%s/roms/FC/r36sx_achievement_lab.nes", root) < (int)sizeof path);
+    clear_ra_v1_game();
+    long long start = monotonic_ms();
+    assert(load_ra_v1_game(root, path, &details_achievements));
+    assert(details_v1_view.known && details_v1_view.unlocked == 2);
+    assert(details_ra_v1_diagnostic && details_v1_view.count == 6);
+    assert(details_v1_view.items[0].unlocked && details_v1_view.items[0].badge);
+    assert(!details_v1_view.items[2].unlocked && details_v1_view.items[2].badge);
+    long long elapsed = monotonic_ms() - start;
+    details_achievements_valid = true;
+    details_achievements_local = false;
+    details_achievement_index = 0;
+    free_thumbnail(&details_badge);
+    assert(load_bounded_png_thumbnail(details_v1_view.items[0].badge, &details_badge));
+    assert(details_badge.data);
+    uint16_t *frame = calloc((size_t)SCREEN_WIDTH * SCREEN_HEIGHT, sizeof *frame);
+    assert(frame);
+    start = monotonic_ms();
+    for (int i = 0; i < 30; ++i) render_enhanced_achievements(frame);
+    long long render = monotonic_ms() - start;
+    refresh_ra_v1_totals(root);
+    assert(ra_home_v1_test_count == 2 && ra_home_local_count == -1);
+    render_ra_home(frame);
+    free(frame);
+    printf("PASS durable gallery + Home actual render: entry=%lld ms, 30 renders=%lld ms, badge=%zu bytes\n",
+           elapsed, render, (size_t)details_badge.width * details_badge.height * 2);
+    free_thumbnail(&details_badge);
+    clear_ra_v1_game();
+}
+#endif
 
 int main(int argc, char **argv) {
     assert(argc == 2);
@@ -1655,9 +1688,9 @@ int main(int argc, char **argv) {
     char loose[MAX_PATH_LEN], first[MAX_PATH_LEN], collection[MAX_PATH_LEN], rom[MAX_PATH_LEN], second_rom[MAX_PATH_LEN];
     snprintf(first, sizeof first, "%s/AFirst", ROMS_PATH);
     snprintf(loose, sizeof loose, "%s/Loose.nes", ROMS_PATH);
-    snprintf(collection, sizeof collection, "%s/NoArtwork", ROMS_PATH);
-    snprintf(rom, sizeof rom, "%s/NoArtwork/Example.nes", ROMS_PATH);
-    snprintf(second_rom, sizeof second_rom, "%s/NoArtwork/Second.nes", ROMS_PATH);
+    snprintf(collection, sizeof collection, "%s/FC", ROMS_PATH);
+    snprintf(rom, sizeof rom, "%s/FC/Example.nes", ROMS_PATH);
+    snprintf(second_rom, sizeof second_rom, "%s/FC/Second.nes", ROMS_PATH);
     write_fixture(loose, "");
     assert(mkdir(first, 0700) == 0);
     char first_rom[MAX_PATH_LEN];
@@ -1694,7 +1727,7 @@ int main(int argc, char **argv) {
     input_reset_defaults();
     enhanced_home_kind = ENHANCED_HOME_PLATFORM;
     press(FROG_BTN_RIGHT);
-    assert(strcmp(entries[selected_index].name, "NoArtwork") == 0);
+    assert(strcmp(entries[selected_index].name, "FC") == 0);
     assert(system_icon_get(entries[selected_index].name) == NULL);
     settings_backgrounds = 1;
     load_banner_for_view(collection, false, false);
@@ -1831,20 +1864,20 @@ int main(int argc, char **argv) {
     assert(fgets(core_line, sizeof core_line, handoff));
     assert(fgets(rom_line, sizeof rom_line, handoff));
     assert(fclose(handoff) == 0);
-    assert(strcmp(core_line, CORES_PATH "/quicknes_libretro.so\n") == 0);
+    assert(strcmp(core_line, CORES_PATH "/fceumm_libretro.so\n") == 0);
     rom_line[strcspn(rom_line, "\n")] = 0;
     assert(strcmp(rom_line, rom) == 0);
     assert(details_recent_rank(selected_index) == 0);
     assert(details_recent_rank(1) == -1);
     press(FROG_BTN_B);
     assert(strcmp(current_path, ROMS_PATH) == 0 && icon_system_view());
-    assert(strcmp(entries[selected_index].name, "NoArtwork") == 0);
+    assert(strcmp(entries[selected_index].name, "FC") == 0);
     press(FROG_BTN_START);
     assert(settings_menu_active);
     press(FROG_BTN_B);
     assert(!settings_menu_active);
     assert(enhanced_home_kind == ENHANCED_HOME_PLATFORM);
-    assert(strcmp(entries[selected_index].name, "NoArtwork") == 0);
+    assert(strcmp(entries[selected_index].name, "FC") == 0);
     strcpy(g_roms_path, argv[1]);
     strcpy(current_path, ROMS_PATH);
 
@@ -1871,5 +1904,9 @@ int main(int argc, char **argv) {
     test_enhanced_settings_integration();
     test_enhanced_collections(argv[1]);
     test_portable_details(argv[1]);
+#if defined(FROGUI_RA_V1)
+    const char *ra_root = getenv("FROGUI_RA_V1_TEST_SD");
+    if (ra_root) test_durable_gallery_and_home(ra_root);
+#endif
     return 0;
 }
