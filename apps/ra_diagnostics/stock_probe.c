@@ -108,7 +108,7 @@ static void contract_status(void)
            access(root, R_OK) ? "no" : "yes", access(root, W_OK) ? "no" : "yes");
     static const char sample[] = "0xH10=1";
     printf("rcheevos v12.3.0 native preflight=%s\n",
-           ra_v1_nes_trigger_size(sample, sizeof sample - 1, RA_V1_AUTHORIZED_DIRECT) ? "PASS" : "FAIL");
+           ra_v1_nes_trigger_size(sample, sizeof sample - 1, RA_V1_NES_SET_BUDGET) > 0 ? "PASS" : "FAIL");
     char player[37];
     bool valid = ra_v1_view_player_id(root, player);
     printf("Contract v1 profile=%s\n", valid ? player : "missing or invalid");

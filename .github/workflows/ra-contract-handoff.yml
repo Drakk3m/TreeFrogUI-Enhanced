@@ -7,6 +7,9 @@ on:
       - 'docs/contracts/achievements/v1/tools/test-handoff.py'
       - 'docs/contracts/achievements/v1/tools/platform_binding.py'
       - 'docs/contracts/achievements/v1/schemas/**'
+      - 'apps/ra_diagnostics/**'
+      - 'tests/run_ra_diagnostics.sh'
+      - 'tests/test_ra_diagnostics.c'
       - '.github/workflows/ra-contract-handoff.yml'
   workflow_dispatch:
 concurrency:
@@ -29,3 +32,19 @@ jobs:
         run: |
           python3 -m py_compile docs/contracts/achievements/v1/tools/test-handoff.py
           python3 -m json.tool docs/contracts/achievements/v1/ra-poc-01-3-handoff.json >/dev/null
+
+  diagnostics-host:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: Drakk3m/TreeFrogUI_picoarch
+          ref: db39979aa5481f1280eb8e753ef2c178cf38393f
+          path: pinned-picoarch
+          persist-credentials: false
+      - name: Verify the packaged probe against the paired runtime API
+        run: cc -fsyntax-only -Werror -Ipinned-picoarch apps/ra_diagnostics/stock_probe.c
+      - name: Test the diagnostic UI and subprocess failures
+        run: bash tests/run_ra_diagnostics.sh
