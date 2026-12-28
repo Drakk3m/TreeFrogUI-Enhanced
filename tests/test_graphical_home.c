@@ -1622,14 +1622,13 @@ static void test_durable_gallery_and_home(const char *root) {
     assert(snprintf(path, sizeof path, "%s/roms/FC/r36sx_achievement_lab.nes", root) < (int)sizeof path);
     clear_ra_v1_game();
     long long start = monotonic_ms();
-    assert(load_ra_v1_game(root, path, &details_achievements));
+    assert(load_ra_v1_game(root, path));
     assert(details_v1_view.known && details_v1_view.unlocked == 2);
-    assert(details_ra_v1_diagnostic && details_v1_view.count == 6);
+    assert(details_v1_view.diagnostic && details_v1_view.count == 6);
     assert(details_v1_view.items[0].unlocked && details_v1_view.items[0].badge);
     assert(!details_v1_view.items[2].unlocked && details_v1_view.items[2].badge);
     long long elapsed = monotonic_ms() - start;
     details_achievements_valid = true;
-    details_achievements_local = false;
     details_achievement_index = 0;
     free_thumbnail(&details_badge);
     assert(load_bounded_png_thumbnail(details_v1_view.items[0].badge, &details_badge));
@@ -1817,7 +1816,7 @@ int main(int argc, char **argv) {
     ra_game_fixture(ROMS_PATH, true);
     details_achievement_game = -1;
     prepare_details_achievements(ROMS_PATH);
-    assert(details_achievements_valid && details_achievements.achievement_count == 2);
+    assert(details_achievements_valid && details_achievement_count() == 2);
     press(FROG_BTN_L2);
     assert(enhanced_achievements_view());
     render_enhanced_achievements(details_frame);

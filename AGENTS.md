@@ -34,6 +34,7 @@
 ## Offline achievements
 
 - Use rcheevos for achievement condition evaluation.
+- Present achievements through one normalized model, gallery, badge cache, availability indicator, notification pipeline, progress reader and player showcase. Keep provenance, authorization, runtime eligibility and earned progress independent of presentation. Never branch UI behavior on ROM filenames, game IDs, namespaces, platform or core.
 - Preserve local-offline-v1 and sealed-v1 trust policies.
 - Prioritize correctness, compatibility, reliability and performance.
 - Do not introduce unnecessary anti-cheat mechanisms.

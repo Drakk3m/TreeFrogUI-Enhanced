@@ -27,6 +27,10 @@ int main(int argc, char **argv)
         if (!strcmp(argv[5], "badges")) {
             assert(view.items[0].badge && view.items[0].description);
             assert(strcmp(view.items[0].title, view.items[0].id));
+        } else if (!strcmp(argv[5], "missing-badge")) {
+            assert(!view.items[0].badge && view.items[0].description);
+            assert(!strncmp(view.items[0].id, "first-light-", 12));
+            assert(!strcmp(view.items[0].title, "First light"));
         } else if (!strcmp(argv[5], "fallback")) {
             assert(!view.items[0].badge && !view.items[0].description);
             assert(!strcmp(view.items[0].title, view.items[0].id));

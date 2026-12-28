@@ -67,3 +67,51 @@ unsupported["sha256"] = hashlib.sha256(json.dumps(
 run("unsupported condition and no player still show metadata",
     {name: data for name, data in baseline.items() if "/players/v1/" not in name}
     | {definition: json.dumps(unsupported).encode()}, -1, diagnostic=-1)
+
+# New content, IDs and namespaces enter the same reader without registry edits.
+def synthetic_game(namespace, ordinal):
+    def encode(value):
+        return json.dumps(value, sort_keys=True, separators=(",", ":")).encode()
+
+    game = f"a0bc271a-fdad-4cbb-8fc9-a812f694ca1{ordinal}"
+    rom_path = f"roms/FC/unregistered-{ordinal}.nes"
+    rom = baseline[lab] + bytes([ordinal])
+    content = {"console_id": 7, "method": "raw-sha256-v1",
+               "sha256": hashlib.sha256(rom).hexdigest()}
+    key = hashlib.sha256(encode(content)).hexdigest()
+    set_key = {"namespace": namespace, "set_id": "first-edition", "revision": 1}
+    achievement = f"first-light-{ordinal}"
+    identity = {"game_id": game, "platform": "fc", "content": content, "rom_path": rom_path}
+    executable = {"set": set_key, "game_id": game, "content": content,
+                  "authorization": {"mode": "original-local", "license": "Test fixture",
+                                    "provenance": "Original synthetic test"},
+                  "requires": {"provider": "nes-system-ram-v1", "features": ["byte"]},
+                  "achievements": [{"id": achievement, "condition": "0xH2000=1"}]}
+    metadata = {"set": set_key, "game_id": game, "source": "original-local", "metadata_only": True,
+                "achievements": [{"id": achievement, "title": "First light",
+                                  "description": "Find a light.", "points": 4,
+                                  "badge_sha256": "1" * 64}]}
+    base = "cubegm/enhanced/ra"
+    files = {
+        rom_path: rom,
+        f"{base}/identities/v1/{game}/{key}.json":
+            encode({"kind": "identity", "version": 1, "payload": identity}),
+        f"{base}/definitions/v1/{namespace}/first-edition/1/{key}.json":
+            encode({"kind": "definition", "version": 1, "payload": executable,
+                    "sha256": hashlib.sha256(encode(executable)).hexdigest()}),
+        f"{base}/metadata/v1/{game}/{namespace}/first-edition/1.json":
+            encode({"kind": "metadata", "version": 1, "payload": metadata}),
+    }
+    return files, rom_path
+
+
+local, local_rom = synthetic_game("local.unregistered-author", 1)
+diagnostic, diagnostic_rom = synthetic_game("diagnostic.unregistered-provider", 2)
+for name, rom in (("local author", local_rom), ("diagnostic author", diagnostic_rom)):
+    run(f"unknown {name} with missing badge and no player",
+        local | diagnostic, -1, count=1, metadata="missing-badge", path=rom, diagnostic=-1)
+
+unrelated_definition = next(name for name in diagnostic if "/definitions/v1/" in name)
+run("malformed neighboring definition cannot hide the selected game",
+    local | diagnostic | {unrelated_definition: b"{broken"}, -1, count=1,
+    metadata="missing-badge", path=local_rom, diagnostic=-1)
