@@ -1649,6 +1649,51 @@ static void test_durable_gallery_and_home(const char *root) {
 }
 #endif
 
+static void test_experimental_psp_discovery(const char *root) {
+    char platform[MAX_PATH_LEN], rom[MAX_PATH_LEN], cache[MAX_PATH_LEN];
+    struct stat info;
+    snprintf(platform, sizeof platform, "%s/PSP", root);
+    assert(mkdir(platform, 0700) == 0);
+    snprintf(rom, sizeof rom, "%s/PSP/PSP Regression.iso", root);
+    write_fixture(rom, "");
+    settings_hide_empty = 1;
+    settings_file_cache = 1;
+    strcpy(g_roms_path, root);
+    strcpy(current_path, root);
+    assert(mkdir(CACHE_DIR, 0755) == 0 || errno == EEXIST);
+    assert(stat(root, &info) == 0);
+
+    /* Simulate a legacy root listing built before PSP was visible. */
+    entry_count = 0;
+    cache_store(root, (uint64_t)info.st_mtime, 1);
+    cache_file_for(root, cache, sizeof cache);
+    FILE *old = fopen(cache, "r+b");
+    assert(old);
+    uint32_t magic = 0x35435546u;
+    assert(fwrite(&magic, sizeof magic, 1, old) == 1);
+    assert(fclose(old) == 0);
+    assert(!cache_load(root, (uint64_t)info.st_mtime, 1));
+
+    settings_graphical_home = 0;
+    scan_directory(root);
+    assert(visible_entry_named("PSP") >= 0);
+    assert(cache_load(root, (uint64_t)info.st_mtime, 1));
+    settings_graphical_home = 1;
+    scan_directory(root);
+    assert(visible_entry_named("PSP") >= 0);
+    strcpy(search_query, "PSP Regression");
+    search_scope[0] = '\0';
+    run_search();
+    assert(search_results_count == 1 && !strcmp(search_results[0].path, rom));
+    assert(!strcmp(get_core_for_folder(get_console_folder(rom)),
+                   CORES_PATH "/ppsspp_libretro.so"));
+    ui_toast_frames = 0;
+    launch_by_path(rom); /* Host fixture has neither PSP executable. */
+    assert(ui_toast_frames > 0 && !strcmp(ui_toast_text, "PSP emulator unavailable"));
+    assert(unlink(rom) == 0 && rmdir(platform) == 0);
+    puts("PASS PSP cold/warm discovery, obsolete cache, global search and missing emulator");
+}
+
 int main(int argc, char **argv) {
     assert(argc == 2);
     assert(setenv("FROGUI_ROMS_PATH", argv[1], 1) == 0);
@@ -1907,5 +1952,6 @@ int main(int argc, char **argv) {
     const char *ra_root = getenv("FROGUI_RA_V1_TEST_SD");
     if (ra_root) test_durable_gallery_and_home(ra_root);
 #endif
+    test_experimental_psp_discovery(argv[1]);
     return 0;
 }

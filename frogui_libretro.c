@@ -509,7 +509,6 @@ static uint16_t *view_transition_old = NULL;
 static uint16_t *view_transition_out = NULL;
 static int view_transition_frame = VIEW_TRANSITION_FRAMES + 1;
 static int is_app_folder_name(const char *name);
-static bool is_psp_folder(const char *folder);
 static char ui_toast_text[96] = "";
 static int ui_toast_frames = 0;
 static bool screenshot_pending = false;
@@ -2622,7 +2621,7 @@ static int folder_has_games(const char *path, int depth) {
  * then rewrites the cache. Cache lives in frogui/.cache/, never in the rom dirs,
  * and the whole feature is behind settings_file_cache so it can be turned off. */
 #define CACHE_DIR   SETTINGS_DIR "/.cache"
-#define CACHE_MAGIC 0x35435546u    /* "FUC5" — bumped when the listing content
+#define CACHE_MAGIC 0x36435546u    /* "FUC6" — bumped when the listing content
                                      * changes WITHOUT the dir mtime moving
                                      * (e.g. extension-whitelist edits). */
 #define CACHE_MAX_ENTRIES 100000   /* sanity cap to reject a corrupt count */
@@ -2864,7 +2863,6 @@ static void scan_directory(const char *path) {
                  strcasecmp(e->d_name, "openclaw") == 0 ||
                  strcasecmp(e->d_name, "undertale") == 0 ||
                  strcasecmp(e->d_name, "classicube") == 0)) continue;
-            if (isdir && at_root && is_psp_folder(e->d_name)) continue;
             /* Media libraries live under Apps, not in the Games tab. */
             if (isdir && at_root && is_app_folder_name(e->d_name)) continue;
             /* Inside a filtered system, per-game folders with no whitelisted
@@ -2908,7 +2906,6 @@ static void scan_directory(const char *path) {
         for (int read = 0; read < entry_count; read++) {
             if (entries[read].is_dir &&
                 (strcasecmp(entries[read].name, "menu") == 0 ||
-                 is_psp_folder(entries[read].name) ||
                  is_app_folder_name(entries[read].name))) continue;
             if (write != read) entries[write] = entries[read];
             write++;
@@ -4323,7 +4320,7 @@ static void search_walk(const char *dir, int depth) {
         int isdir = dirent_is_dir(dir, e);
         if (isdir < 0) continue;
         if (isdir) {
-            if (!is_psp_folder(e->d_name) && depth < 3) search_walk(p, depth + 1);
+            if (depth < 3) search_walk(p, depth + 1);
         } else if (str_icontains(e->d_name, search_query)) {
             /* Same per-system whitelist as the browser, so search results never
              * resurrect the hidden companion files (PS1 .bin tracks). The
@@ -4399,6 +4396,16 @@ static void launch_by_path(const char *path) {
                  folder ? folder : "(none)", core ? core : "(none)", path);
         dbg(msg);
     }
+    if (is_psp_folder(folder)) {
+        if (!ov && access(PPSSPP_BIN, X_OK) == 0) {
+            request_standalone_launch(PPSSPP_BIN, path);
+            return;
+        }
+        if (!core || access(core, R_OK) != 0) {
+            ui_toast_show(tr_or("launch.psp_unavailable", "PSP emulator unavailable"));
+            return;
+        }
+    }
     if (ov)
         request_game_launch(ov, path);         /* explicit override → libretro */
     else if (core) {
@@ -4407,8 +4414,6 @@ static void launch_by_path(const char *path) {
          * caught generically by is_standalone_bin on the resolved core path. */
         if (is_ps1_folder(folder) && access(PCSX4ALL_BIN, F_OK) == 0)
             request_standalone_launch(PCSX4ALL_BIN, path);
-        else if (is_psp_folder(folder) && access(PPSSPP_BIN, X_OK) == 0)
-            request_standalone_launch(PPSSPP_BIN, path);
         else if (is_standalone_bin(core) && access(core, F_OK) == 0)
             request_standalone_launch(core, path);
         else
