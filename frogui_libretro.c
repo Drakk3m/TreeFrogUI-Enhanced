@@ -40,6 +40,9 @@
 #include "game_metadata.h"
 #include "ra_profile.h"
 #include "ra_game.h"
+#if defined(FROGUI_RA_V1)
+#include "ra_v1_view.h"
+#endif
 #include "trophy_resource.h"
 #include "frogui_settings.h"
 #include "theme_profile.h"
@@ -6293,8 +6296,6 @@ static void enhanced_home_utility_icon(uint16_t *fb, enum EnhancedHomeItemKind k
 enum { RA_AVATAR_EDGE = 64, RA_TROPHY_EDGE = 28 };
 static RaProfile ra_home_profile;
 static bool ra_home_profile_valid;
-static int ra_home_lab_count = -1;
-static int read_ra_lab_home_count(void);
 static uint16_t ra_avatar_pixels[RA_AVATAR_EDGE * RA_AVATAR_EDGE];
 static uint8_t ra_avatar_alpha[RA_AVATAR_EDGE * RA_AVATAR_EDGE];
 static SystemIcon ra_avatar_icon;
@@ -6335,15 +6336,62 @@ static void load_ra_trophy(void) {
     };
 }
 
+static bool details_ra_v1, details_progress_known;
+static unsigned details_unlocked_count;
+static int ra_home_local_count = -1, ra_home_v1_test_count = -1;
+#if defined(FROGUI_RA_V1)
+static struct ra_v1_view details_v1_view;
+#endif
+
+static void clear_ra_v1_game(void) {
+    details_ra_v1 = details_progress_known = false;
+    details_unlocked_count = 0;
+#if defined(FROGUI_RA_V1)
+    ra_v1_view_close(&details_v1_view);
+#endif
+}
+
+static bool load_ra_v1_game(const char *root, const char *path) {
+#if !defined(FROGUI_RA_V1)
+    (void)root; (void)path;
+    return false;
+#else
+    details_ra_v1 = ra_v1_view_open(root, path, &details_v1_view);
+    details_progress_known = details_ra_v1 && details_v1_view.known;
+    details_unlocked_count = details_ra_v1 ? details_v1_view.unlocked : 0;
+    return details_ra_v1;
+#endif
+}
+
+static void refresh_ra_v1_totals(const char *root) {
+#if defined(FROGUI_RA_V1)
+    ra_home_local_count = ra_v1_view_total(root, false);
+    ra_home_v1_test_count = ra_v1_view_total(root, true);
+#else
+    (void)root;
+#endif
+}
+
 static void load_ra_home(const char *directory) {
-    ra_home_lab_count = read_ra_lab_home_count();
-    ra_home_profile_valid = ra_profile_read(directory, &ra_home_profile);
+    refresh_ra_v1_totals(SDCARD_BASE);
     ra_avatar_icon = (SystemIcon){0};
-    if (!ra_home_profile_valid) return;
-    if (!ra_home_profile.avatar) return;
-    char path[MAX_PATH_LEN];
-    int length = snprintf(path, sizeof path, "%s/avatar.png", directory);
-    if (length <= 0 || (size_t)length >= sizeof path) return;
+    char path[MAX_PATH_LEN] = "";
+#if defined(FROGUI_RA_V1)
+    char display[257];
+    ra_home_profile_valid = ra_v1_view_profile(SDCARD_BASE, display, path, sizeof path);
+    if (ra_home_profile_valid) {
+        snprintf(ra_home_profile.username, sizeof ra_home_profile.username, "%s", display);
+        ra_home_profile.avatar = path[0] != 0;
+    } else
+#endif
+    {
+        ra_home_profile_valid = ra_profile_read(directory, &ra_home_profile);
+        if (ra_home_profile_valid && ra_home_profile.avatar) {
+            int length = snprintf(path, sizeof path, "%s/avatar.png", directory);
+            if (length <= 0 || (size_t)length >= sizeof path) path[0] = 0;
+        }
+    }
+    if (!*path) return;
     Thumbnail decoded = {0};
     if (!load_bounded_png_thumbnail(path, &decoded)) return;
     int w = decoded.width, h = decoded.height;
@@ -6363,6 +6411,7 @@ static void load_ra_home(const char *directory) {
     ra_avatar_icon.alpha = ra_avatar_alpha;
     ra_avatar_icon.width = w;
     ra_avatar_icon.height = h;
+    free_thumbnail(&decoded);
 }
 
 static void render_ra_trophy(uint16_t *fb, int x, int y, int size) {
@@ -6371,15 +6420,21 @@ static void render_ra_trophy(uint16_t *fb, int x, int y, int size) {
 }
 
 static void render_ra_home(uint16_t *fb) {
-    if (!ra_home_profile_valid && ra_home_lab_count < 0) return;
+    if (!ra_home_profile_valid &&
+        ra_home_local_count < 0 && ra_home_v1_test_count < 0) return;
     int icon = UI_S(50), gap = UI_S(8), trophy = UI_S(24);
     int y = UI_S(39), right = SCREEN_WIDTH - UI_S(24);
     int text = ra_home_profile_valid ? font_measure_text(ra_home_profile.username) : 0;
     int max_text = SCREEN_WIDTH / 3;
     if (text > max_text) text = max_text;
-    char count[32];
-    if (ra_home_lab_count >= 0) snprintf(count, sizeof count, "%d", ra_home_lab_count);
-    else strcpy(count, "0");
+    char count[48];
+    int trophies = ra_home_local_count;
+    if (trophies >= 0 && ra_home_v1_test_count >= 0)
+        snprintf(count, sizeof count, "%d  |  Test %d", trophies, ra_home_v1_test_count);
+    else if (trophies >= 0) snprintf(count, sizeof count, "%d", trophies);
+    else if (ra_home_v1_test_count >= 0)
+        snprintf(count, sizeof count, "Test %d", ra_home_v1_test_count);
+    else strcpy(count, "—");
     int count_width = font_measure_text(count);
     int left_width = gap + trophy + gap + count_width + gap;
     int right_width = gap + icon + gap + text + gap;
@@ -6397,7 +6452,7 @@ static void render_ra_home(uint16_t *fb) {
     int count_x = cup + trophy + gap;
     int ty = y + (icon + gap - font_get_size()) / 2;
     font_draw_text(fb, SCREEN_WIDTH, SCREEN_HEIGHT, count_x, ty,
-                   count, ra_home_lab_count >= 0 ? COLOR_TEXT : COLOR_DISABLED);
+                   count, trophies >= 0 || ra_home_v1_test_count >= 0 ? COLOR_TEXT : COLOR_DISABLED);
     if (!ra_home_profile_valid) return;
 
     int ax = right_left + gap, ay = y + gap / 2;
@@ -7479,9 +7534,49 @@ static void render_details_information(uint16_t *fb, int index, int y) {
     }
 }
 
-#include "ra_lab_gallery.h"
 
-static RaGame details_achievements;
+static RaGame details_public_metadata;
+
+typedef struct {
+    const char *id, *title, *description;
+    int points;
+    bool unlocked;
+} AchievementPresentationItem;
+
+static size_t details_achievement_count(void) {
+#if defined(FROGUI_RA_V1)
+    if (details_ra_v1) return details_v1_view.count;
+#endif
+    return details_public_metadata.achievement_count;
+}
+
+static AchievementPresentationItem details_achievement_item(size_t index, char legacy_id[16], char *badge) {
+    AchievementPresentationItem item = {0};
+#if defined(FROGUI_RA_V1)
+    if (details_ra_v1) {
+        const struct ra_v1_view_item *source = &details_v1_view.items[index];
+        item.id = source->id;
+        item.title = source->title;
+        item.description = source->description ? source->description : "";
+        item.points = source->description ? (int)source->points : -1;
+        item.unlocked = source->unlocked;
+        if (badge && source->badge) snprintf(badge, MAX_PATH_LEN, "%s", source->badge);
+        return item;
+    }
+#endif
+    const RaGameAchievement *source = &details_public_metadata.achievements[index];
+    snprintf(legacy_id, 16, "%d", source->id);
+    item.id = legacy_id;
+    item.title = source->title;
+    item.description = source->description;
+    item.points = source->points;
+    static const char safe[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-";
+    size_t length = strlen(source->badge);
+    if (badge && length && length <= 60 && strspn(source->badge, safe) == length)
+        snprintf(badge, MAX_PATH_LEN, "%s/badges/%s.png", RA_SD_DIRECTORY, source->badge);
+    return item;
+}
+
 static bool details_achievements_valid;
 static size_t details_achievement_index;
 static unsigned details_achievement_generation;
@@ -7513,6 +7608,7 @@ static void prepare_details_achievements(const char *sd_root) {
         if (!settings_menu_active) {
             details_achievement_game = -1;
             details_achievements_valid = false;
+            if (details_ra_v1) clear_ra_v1_game();
         }
         return;
     }
@@ -7520,10 +7616,15 @@ static void prepare_details_achievements(const char *sd_root) {
         filelist_scan_generation == details_achievement_generation) return;
     details_achievement_game = selected_index;
     details_achievement_generation = filelist_scan_generation;
-    int previous = details_achievements_valid
-                 ? details_achievements.achievements[details_achievement_index].id : 0;
+    char previous[128] = "";
+    if (details_achievements_valid && details_achievement_index < details_achievement_count()) {
+        char legacy_id[16];
+        AchievementPresentationItem item = details_achievement_item(details_achievement_index, legacy_id, NULL);
+        snprintf(previous, sizeof previous, "%s", item.id);
+    }
+    clear_ra_v1_game();
     details_achievement_index = 0;
-    details_achievements_local = details_achievements_valid = false;
+    details_achievements_valid = false;
     if (selected_index >= 0 && selected_index < entry_count && !entries[selected_index].is_dir) {
         char path[sizeof current_path + sizeof entries[0].name];
         if (selected_game_path(selected_index, path, sizeof path)) {
@@ -7532,13 +7633,14 @@ static void prepare_details_achievements(const char *sd_root) {
             char platform[64];
             const char *platform_id = enhanced_settings_navigation.state.platform_id;
             if (collection_platform(platform, sizeof platform, path)) platform_id = platform;
-            details_achievements_local = load_ra_lab_gallery(sd_root, path, platform_id,
-                                                               &details_achievements);
-            details_achievements_valid = details_achievements_local ||
-                ra_game_read(sd_root, path, platform_id, &details_achievements);
-            if (same_game && previous && details_achievements_valid) {
-                for (size_t i = 0; i < details_achievements.achievement_count; i++) {
-                    if (details_achievements.achievements[i].id == previous) {
+            details_achievements_valid = load_ra_v1_game(sd_root, path);
+            if (!details_achievements_valid)
+                details_achievements_valid = ra_game_read(sd_root, path, platform_id, &details_public_metadata);
+            if (same_game && *previous && details_achievements_valid) {
+                for (size_t i = 0; i < details_achievement_count(); i++) {
+                    char legacy_id[16];
+                    AchievementPresentationItem item = details_achievement_item(i, legacy_id, NULL);
+                    if (!strcmp(item.id, previous)) {
                         details_achievement_index = i;
                         break;
                     }
@@ -7580,18 +7682,18 @@ static void prepare_details_badge(void) {
     details_badge_generation = details_achievement_generation;
     details_badge_index = details_achievement_index;
 
-    const char *badge = details_achievements.achievements[details_achievement_index].badge;
-    static const char safe[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-";
-    size_t length = strlen(badge);
-    if (length && length <= 60 && strspn(badge, safe) == length) {
-        char path[sizeof ra_lab_root + 80];
-        if (details_achievements_local)
-            snprintf(path, sizeof path, "%s" RA_LAB_RELATIVE "/badges/lab-%zu%s.png",
-                     ra_lab_root, details_achievement_index + 1,
-                     (ra_lab_progress & (1u << details_achievement_index)) ? "" : "-locked");
-        else
-            snprintf(path, sizeof path, "%s/badges/%s.png", RA_SD_DIRECTORY, badge);
-        load_bounded_png_thumbnail(path, &details_badge);
+    char legacy_id[16];
+    char badge[MAX_PATH_LEN] = "";
+    AchievementPresentationItem item = details_achievement_item(details_achievement_index, legacy_id, badge);
+    if (*badge) load_bounded_png_thumbnail(badge, &details_badge);
+    if (details_badge.data && !item.unlocked) {
+        uint16_t *pixels = (uint16_t *)details_badge.data;
+        for (int i = 0; i < details_badge.width * details_badge.height; ++i) {
+            unsigned p = pixels[i];
+            unsigned gray = (77 * ((p >> 11) & 31) +
+                             75 * ((p >> 5) & 63) + 29 * (p & 31)) >> 8;
+            pixels[i] = (uint16_t)((gray << 11) | (gray << 6) | gray);
+        }
     }
 
 }
@@ -7608,11 +7710,11 @@ static void render_details_header(uint16_t *fb, const char *title) {
 }
 
 static void render_enhanced_achievements(uint16_t *fb) {
-    render_details_header(fb, details_achievements_local ? "Local Achievements"
-                      : tr_or("enhanced.details.achievement_title", "RetroAchievements"));
-    if (!details_achievements_valid || details_achievement_index >= details_achievements.achievement_count)
+    render_details_header(fb, tr_or("enhanced.details.achievement_title", "RetroAchievements"));
+    if (!details_achievements_valid || details_achievement_index >= details_achievement_count())
         return;
-    const RaGameAchievement *achievement = &details_achievements.achievements[details_achievement_index];
+    char legacy_id[16];
+    AchievementPresentationItem item = details_achievement_item(details_achievement_index, legacy_id, NULL);
     const int x = UI_S(32), label_x = x + UI_S(80);
     const int width = SCREEN_WIDTH - 2 * x, label_width = SCREEN_WIDTH - label_x - x;
     const int step = font_get_size() + UI_S(6);
@@ -7621,7 +7723,7 @@ static void render_enhanced_achievements(uint16_t *fb) {
     y += step + UI_S(12);
     char label[64];
     snprintf(label, sizeof label, "%zu / %zu", details_achievement_index + 1,
-             details_achievements.achievement_count);
+             details_achievement_count());
     if (details_badge.data)
         render_thumbnail_contained(fb, &details_badge, x, y, UI_S(64), UI_S(64));
     else if (achievement_badge_icon)
@@ -7630,30 +7732,25 @@ static void render_enhanced_achievements(uint16_t *fb) {
         render_ra_trophy(fb, x, y, UI_S(48));
     render_details_text(fb, label, label_x, y, label_width, step, COLOR_TEXT);
     y += step;
-    render_details_text(fb, achievement->title, label_x, y, label_width, step, COLOR_TEXT);
+    render_details_text(fb, item.title, label_x, y, label_width, step, COLOR_TEXT);
     y += step;
-    if (details_achievements_local) {
-        unsigned count = 0, points = 0;
-        for (size_t i = 0; i < details_achievements.achievement_count; i++)
-            if (ra_lab_progress & (1u << i)) {
-                count++;
-                points += (unsigned)details_achievements.achievements[i].points;
-            }
-        snprintf(label, sizeof label, "%s  |  %u/6 unlocked, %u/36 pts",
-                 ra_lab_progress & (1u << details_achievement_index) ? "Local" : "Locked",
-                 count, points);
-    } else
-        snprintf(label, sizeof label, "%s: %d", tr_or("enhanced.details.ra_game_id", "RA game ID"),
-                 details_achievements.game_id);
+    snprintf(label, sizeof label, "Local progress unknown");
+    if (details_progress_known)
+        snprintf(label, sizeof label, "%s  |  %u/%zu unlocked",
+                 item.unlocked ? "Local" : "Locked", details_unlocked_count, details_achievement_count());
     render_details_text(fb, label, label_x, y, label_width, step, COLOR_TEXT);
     y += step;
-    snprintf(label, sizeof label, "%s: %d",
-             tr_or("enhanced.details.achievement_points", "Points"), achievement->points);
-    render_details_text(fb, label, label_x, y, label_width, step, COLOR_TEXT);
-    y += step + UI_S(8);
-    render_details_description(fb, achievement->description, x, y, width, step,
+    int points = item.points;
+    if (points >= 0) {
+        snprintf(label, sizeof label, "%s: %d",
+                 tr_or("enhanced.details.achievement_points", "Points"), points);
+        render_details_text(fb, label, label_x, y, label_width, step, COLOR_TEXT);
+        y += step;
+    }
+    y += UI_S(8);
+    render_details_description(fb, item.description, x, y, width, step,
                                SCREEN_HEIGHT - ITEM_HEIGHT - UI_S(26));
-    const char *hint = details_achievements.achievement_count > 1
+    const char *hint = details_achievement_count() > 1
                      ? tr_or("enhanced.details.achievement_controls", "Up/Down  Browse    B  Back")
                      : tr_or("enhanced.details.achievement_back", "B  Back");
     render_details_text(fb, hint, x, SCREEN_HEIGHT - ITEM_HEIGHT - UI_S(5),
@@ -7714,8 +7811,7 @@ static void render_enhanced_game_details(uint16_t *fb) {
     if (details_playable_neighbor(selected_index, 1) >= 0)
         render_details_chevron(fb, SCREEN_WIDTH - UI_S(14), 1);
     if (details_achievements_valid) {
-        const char *gallery = details_achievements_local ? "L2  Local Achievements"
-                           : tr_or("enhanced.details.achievements_hint", "L2  Achievements");
+        const char *gallery = tr_or("enhanced.details.achievement_indicator", "L2  Achievements");
         int glyph = UI_S(22);
         int label = SCREEN_WIDTH - UI_S(24) - font_measure_text(gallery);
         int footer = SCREEN_HEIGHT - ITEM_HEIGHT - font_get_size() - UI_S(14);
@@ -7993,7 +8089,7 @@ static void handle_input(void) {
         } else if (input_repeat(FROG_BTN_UP)) {
             if (details_achievement_index > 0) details_achievement_index--;
         } else if (input_repeat(FROG_BTN_DOWN)) {
-            if (details_achievement_index + 1 < details_achievements.achievement_count)
+            if (details_achievement_index + 1 < details_achievement_count())
                 details_achievement_index++;
         }
         return;
@@ -8010,6 +8106,12 @@ static void handle_input(void) {
         } else if (input_was_pressed(FROG_BTN_Y)) {
             toggle_details_favorite();
         } else if (input_was_pressed(FROG_BTN_L2)) {
+#if defined(FROGUI_RA_V1)
+            if (details_ra_v1) {
+                details_achievement_game = -1;
+                prepare_details_achievements(SDCARD_BASE);
+            }
+#endif
             nav_model_handle(nav, &details_ra_catalog, NAV_INPUT_GALLERY, &effect);
         } else if (input_was_pressed(FROG_BTN_LEFT) ||
                    input_was_pressed(FROG_BTN_RIGHT)) {
@@ -9130,6 +9232,7 @@ void retro_deinit(void) {
     enhanced_theme = NULL;
     enhanced_theme_active = -1;
     banner_clear_enhanced();
+    clear_ra_v1_game();
     free(framebuffer); framebuffer = NULL;
     free(view_transition_old); view_transition_old = NULL;
     free(view_transition_out); view_transition_out = NULL;

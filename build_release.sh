@@ -490,6 +490,9 @@ and their previous versions are backed up under `.treefrog-update/backup-<versio
 personal ROMs, BIOS files, saves, screenshots and media are not deleted.
 EOF
 
+# Project-authored reference game and read-only diagnostic utility.
+bash "$FROGUI_ROOT/scripts/stage_ra_reference.sh" "$OUT" "$FROGUI_ROOT/out/reference-components"
+
 # ST-03: publish a versioned core manifest from the exact payload binaries
 # and the launcher's current source table, not a guessed compatibility list.
 # Studio treats capabilities as UNKNOWN unless independently verified.
@@ -525,7 +528,13 @@ for dev in "${!STOCK[@]}"; do
 done
 [ -f "$OUT/$DUMMY_REL" ] || fail "missing autorun dummy rom $DUMMY_REL"
 [ -x "$OUT/cubegm/tfupdate.sh" ] || fail "missing offline updater"
-[ ! -e "$OUT/roms/ports" ] || fail "ports must be installed from TreeFrogUI_PortsCollection"
+# The only bundled port is the read-only project diagnostic.
+[ -x "$OUT/roms/ports/RA Diagnostics.sh" ] || fail "missing RA Diagnostics"
+for file in stock-app stock-probe ra-seal-diag run.sh; do
+    [ -x "$OUT/roms/ports/.ra-kernel-stock/$file" ] || fail "missing RA diagnostic $file"
+done
+[ "$(find "$OUT/roms/ports" -type f | wc -l)" = 5 ] || fail "unexpected bundled port files"
+[ -f "$OUT/roms/FC/r36sx_treasure_trail.nes" ] || fail "missing Treasure Trail"
 for core in classicube mcpe openclaw duke3d butterscotch openlara vvvvvv; do
     [ ! -e "$OUT/cubegm/cores/${core}_libretro.so" ] \
         || fail "port core ${core}_libretro.so must ship with its port"

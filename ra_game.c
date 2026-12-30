@@ -1,5 +1,6 @@
 #define _POSIX_C_SOURCE 200809L
 #include "ra_game.h"
+#include "common/ra_platform_v1.h"
 
 #include <ctype.h>
 #include <errno.h>
@@ -220,7 +221,8 @@ typedef struct {
     char hash[33];
 } RaIdentity;
 
-static bool read_identity(Json *j, const char *platform, RaIdentity *identity) {
+static bool read_identity(Json *j, const char *relative, const char *platform,
+                          RaIdentity *identity) {
     char folder[64] = "", method[64] = "";
     if (!take(j, '{')) return false;
     do {
@@ -248,7 +250,9 @@ static bool read_identity(Json *j, const char *platform, RaIdentity *identity) {
         } else if (!skip(j, 0)) return false;
 
         if (take(j, '}'))
-            return !strcmp(folder, platform) && identity->console_id > 0 &&
+            return identity->console_id > 0 &&
+                   ra_platform_v1_bind(folder, relative, (unsigned)identity->console_id, true) &&
+                   ra_platform_v1_bind(platform, relative, (unsigned)identity->console_id, true) &&
                    identity->game_id > 0 && identity->size >= 0 && identity->mtime_ns > 0 &&
                    hash_ok(identity->hash) &&
                    (!strcmp(method, "rcheevos") || !strcmp(method, "rcheevos_compatible"));
@@ -265,7 +269,7 @@ static bool parse_identity(const unsigned char *data, size_t size, const char *r
         char key[1024];
         if (!string(&j, key, sizeof key) || !take(&j, ':')) return false;
         if (!strcmp(key, relative)) {
-            if (found || !read_identity(&j, platform, identity)) return false;
+            if (found || !read_identity(&j, relative, platform, identity)) return false;
             found = true;
         } else if (!skip(&j, 0)) return false;
         if (take(&j, '}')) {

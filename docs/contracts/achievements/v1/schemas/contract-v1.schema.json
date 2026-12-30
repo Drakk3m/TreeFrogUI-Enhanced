@@ -443,7 +443,7 @@
               },
               "condition": {
                 "type": "string",
-                "pattern": "^[!-~]{1,1024}$",
+                "pattern": "^[ -~]{1,1024}$",
                 "maxLength": 1024
               }
             },
