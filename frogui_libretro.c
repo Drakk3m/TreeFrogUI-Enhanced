@@ -6933,11 +6933,8 @@ static void coverflow_title(uint16_t *fb, int y) {
 
 static int coverflow_spacing(const ThemePresentation *theme) {
     int spacing = SCREEN_WIDTH * 29 / 100 + (theme ? (int)theme->coverflow_spacing - 8 : 0);
-    /* Fit the larger center cover and leave room for the configured neighbors. */
-    int limit = coverflow_neighbors() > 1 ? SCREEN_WIDTH * 23 / 100
-                                          : SCREEN_WIDTH * 30 / 100;
-    if (spacing > limit) spacing = limit;
-    if (spacing < SCREEN_WIDTH * 22 / 100) spacing = SCREEN_WIDTH * 22 / 100;
+    if (spacing > SCREEN_WIDTH * 30 / 100) spacing = SCREEN_WIDTH * 30 / 100;
+    if (spacing < SCREEN_WIDTH * 26 / 100) spacing = SCREEN_WIDTH * 26 / 100;
     return spacing;
 }
 
@@ -6968,7 +6965,10 @@ static void render_coverflow_item(uint16_t *fb, int index, float visual) {
     if (!selected && depth > coverflow_neighbors() + 0.8f) return;
     const ThemePresentation *theme = theme_resource_presentation(enhanced_theme);
     int spacing = coverflow_spacing(theme);
-    int center = SCREEN_WIDTH / 2 + (int)(distance * spacing);
+    float offset = depth * spacing;
+    if (depth > 1.0f)
+        offset = spacing + (depth - 1.0f) * (SCREEN_WIDTH * 43 / 100 - spacing);
+    int center = SCREEN_WIDTH / 2 + (distance < 0.0f ? -(int)offset : (int)offset);
     int width = SCREEN_WIDTH * 38 / 100;
     int height = SCREEN_HEIGHT * 55 / 100;
     int scaled_width = coverflow_card_width(theme, width, selected, depth > 1.1f);
