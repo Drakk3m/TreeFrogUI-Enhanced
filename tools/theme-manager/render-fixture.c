@@ -91,7 +91,7 @@ int main(int argc, char **argv) {
         strcpy(coverflow_title_text, "Tiny Atlas");
         strcpy(details_title_text, "Tiny Atlas");
         coverflow_title_width = font_measure_text(coverflow_title_text);
-        strcpy(collection_fields[FILELIST_RELEASE_DATE], "2003");
+        strcpy(details_metadata.release_date, "2003");
         strcpy(enhanced_settings_navigation.state.platform_id, "GBA");
         selected_favorite = p9_rom_available = true;
         details_play_stats = (DetailsPlayStats){ .last = 1785000000, .seconds = 7200,
@@ -101,11 +101,11 @@ int main(int argc, char **argv) {
         if (menu) context_open = true;
         if (gallery) {
             details_achievements_valid = true;
-            details_achievements.game_id = 1;
-            details_achievements.achievement_count = 1;
-            details_achievements.achievements[0].points = 5;
-            strcpy(details_achievements.achievements[0].title, "Surveyor");
-            strcpy(details_achievements.achievements[0].description, "Find the northern observatory.");
+            details_public_metadata.game_id = 1;
+            details_public_metadata.achievement_count = 1;
+            details_public_metadata.achievements[0].points = 5;
+            strcpy(details_public_metadata.achievements[0].title, "Surveyor");
+            strcpy(details_public_metadata.achievements[0].description, "Find the northern observatory.");
             load_ra_trophy();
             prepare_achievement_placeholder();
         }
