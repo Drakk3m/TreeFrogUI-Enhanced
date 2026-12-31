@@ -1,0 +1,77 @@
+--- a/cubegm/zhijack.sh
++++ b/cubegm/zhijack.sh
+@@ -261,6 +261,21 @@
+             case "$CORE_PATH" in
+                 *gpsp*|*pcsx*|*ps1*|*ppsspp*) [ -f "$PICOARCH_HI" ] && BIN="$PICOARCH_HI" ;;
+             esac
++            QG_REPORT=
++            QG_SAMPLER=
++            QG_STOP=no
++            QG_GAME_LOG=/tmp/treefrog_ui.log
++            if [ "$ROM_PATH" = "/mnt/sdcard/roms/psp/Queen_Gate.iso" ] &&
++               [ "$CORE_PATH" = "/mnt/sdcard/cubegm/cores/ppsspp_sf3000_v021_libretro.so" ] &&
++               [ -r /mnt/sdcard/cubegm/qg-memory-probe.sh ] &&
++               mkdir "/mnt/sdcard/cubegm/logs/queen-gate-mem03-final-20261230-193606" 2>/dev/null; then
++                QG_REPORT="/mnt/sdcard/cubegm/logs/queen-gate-mem03-final-20261230-193606"
++                . /mnt/sdcard/cubegm/qg-memory-probe.sh
++                BIN=/mnt/sdcard/cubegm/picoarch-mem03
++                qg_probe_prelaunch
++                qg_probe_before
++                QG_GAME_LOG="$QG_REPORT/game.log"
++            fi
+             log_event "core/ROM start iter=$ITER core=$CORE_PATH rom=$ROM_PATH frontend=$BIN"
+             log_event "launcher pid=$$ exe=$(readlink /proc/$$/exe 2>/dev/null)"
+             log_event "bin stat: $(ls -l "$BIN" 2>/dev/null)"
+@@ -271,14 +286,32 @@
+             # Record the exact child executable/PID; stock rkgame and the
+             # TreeFrogUI child can otherwise produce indistinguishable driver
+             # messages in the shared log.
+-            "$BIN" "$CORE_PATH" "$ROM_PATH" >> /tmp/treefrog_ui.log 2>&1 &
++            if [ -n "$QG_REPORT" ]; then
++                mkdir "$QG_REPORT/arena" 2>/dev/null
++                (
++                    cd "$QG_REPORT/arena" || exit 125
++                    printf 'PSP-MEM-01 cwd=%s\n' "$PWD"
++                    ulimit -c 0
++                    export PSP_MEM03_CAPTURE=1
++                    export LD_LIBRARY_PATH="/mnt/sdcard/cubegm/psp-mem03-final/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
++                    printf 'PSP-MEM-03 isolated LD_LIBRARY_PATH=%s\n' "$LD_LIBRARY_PATH"
++                    exec "$BIN" "$CORE_PATH" "$ROM_PATH"
++                ) >> "$QG_GAME_LOG" 2>&1 &
++            else
++                "$BIN" "$CORE_PATH" "$ROM_PATH" >> "$QG_GAME_LOG" 2>&1 &
++            fi
+             GAME_PID=$!
++            if [ -n "$QG_REPORT" ]; then
++                qg_probe_sample "$GAME_PID" > "$QG_REPORT/during-memory.txt" 2>&1 &
++                QG_SAMPLER=$!
++            fi
+             GAME_EXE=$(readlink "/proc/$GAME_PID/exe" 2>/dev/null)
+             log_event "game pid=$GAME_PID exe=$GAME_EXE"
+             log_event "game cmdline: $(tr '\0' ' ' < /proc/$GAME_PID/cmdline 2>/dev/null)"
+             log_event "game status: $(tr '\n' ' ' < /proc/$GAME_PID/status 2>/dev/null)"
+             while process_running "$GAME_PID"; do
+                 if [ -s "$LAUNCH" ]; then
++                    QG_STOP=yes
+                     log_event "game frontend requested next launch; stopping pid=$GAME_PID"
+                     kill -TERM "$GAME_PID" 2>/dev/null
+                     sleep 0.1
+@@ -289,13 +322,17 @@
+             done
+             wait "$GAME_PID"
+             GRC=$?
++            if [ -n "$QG_REPORT" ]; then
++                qg_probe_after "$GAME_PID" "$GRC" "$QG_STOP"
++                [ -z "$QG_SAMPLER" ] || wait "$QG_SAMPLER"
++            fi
+             if [ -s "$LAUNCH" ]; then
+                 LAUNCH_PENDING=1
+                 log_event "game frontend returned a FrogUI launch request; handling it without another UI start"
+             fi
+             log_event "core child exited pid=$GAME_PID rc=$GRC core=$CORE_PATH rom=$ROM_PATH"
+             mkdir -p /mnt/sdcard/cubegm/logs
+-            cp /tmp/treefrog_ui.log /mnt/sdcard/cubegm/logs/last_game.log 2>/dev/null
++            cp "$QG_GAME_LOG" /mnt/sdcard/cubegm/logs/last_game.log 2>/dev/null
+         fi
+     fi
+     sleep 0.2

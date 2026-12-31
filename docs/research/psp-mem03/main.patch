@@ -1,0 +1,99 @@
+--- a/main.c
++++ b/main.c
+@@ -269,6 +269,42 @@
+ 	}
+ }
+ 
++static volatile sig_atomic_t psp_mem03_enabled;
++static char psp_mem03_signal_stack[16384] __attribute__((aligned(16)));
++
++static void psp_mem03_signal_context(siginfo_t *si, void *ucv)
++{
++    char row[48];
++    const ucontext_t *uc = ucv;
++    if (!uc) return;
++    for (int reg = 0; reg < 32; ++reg) {
++        int n = 0;
++        row[n++] = 'r';
++        row[n++] = '0' + reg / 10;
++        row[n++] = '0' + reg % 10;
++        row[n++] = '=';
++        sig_hex(row, &n, (unsigned long)uc->uc_mcontext.gregs[reg]);
++        row[n++] = '\n';
++        (void)write(STDERR_FILENO, row, n);
++    }
++    int n = 0;
++    row[n++] = 's'; row[n++] = 'i'; row[n++] = '_';
++    row[n++] = 'c'; row[n++] = 'o'; row[n++] = 'd'; row[n++] = 'e'; row[n++] = '=';
++    sig_hex(row, &n, si ? (unsigned long)si->si_code : 0);
++    row[n++] = '\n';
++    (void)write(STDERR_FILENO, row, n);
++    (void)write(STDERR_FILENO, "PSP-MEM-03 /proc/self/maps\n", 27);
++    int fd = open("/proc/self/maps", O_RDONLY | O_CLOEXEC);
++    if (fd >= 0) {
++        char block[512];
++        for (unsigned i = 0; i < 128; ++i) {
++            ssize_t len = read(fd, block, sizeof block);
++            if (len <= 0 || write(STDERR_FILENO, block, len) != len) break;
++        }
++        close(fd);
++    }
++}
++
+ static void sigsegv_handler(int sig, siginfo_t *si, void *ucv) {
+ 	/* async-signal-safe: write() + manual formatting only */
+ 	char buf[160];
+@@ -290,6 +326,7 @@
+ 	sig_hex(buf, &n, pc);
+ 	buf[n++] = '\n';
+ 	write(2, buf, n);
++	if (psp_mem03_enabled) psp_mem03_signal_context(si, ucv);
+ 	signal(sig, SIG_DFL);
+ 	raise(sig);
+ }
+@@ -1004,6 +1041,13 @@
+ 		memset(&sa, 0, sizeof sa);
+ 		sa.sa_sigaction = sigsegv_handler;
+ 		sa.sa_flags = SA_SIGINFO;
++        if (getenv("PSP_MEM03_CAPTURE")) {
++            stack_t stk = { .ss_sp = psp_mem03_signal_stack,
++                            .ss_size = sizeof psp_mem03_signal_stack };
++            psp_mem03_enabled = 1;
++            if (sigaltstack(&stk, NULL) == 0) sa.sa_flags |= SA_ONSTACK;
++            fputs("PSP-MEM-03 signal handler armed\n", stderr);
++        }
+ 		sigemptyset(&sa.sa_mask);
+ 		sigaction(SIGSEGV, &sa, NULL);
+ 		sigaction(SIGBUS,  &sa, NULL);
+@@ -1209,7 +1253,30 @@
+ 				DBG("DBG retro_run begin pid=%d n=%u core=%s quit=%d\n", getpid(), sf_run_n + 1, core_name, should_quit);
+ 			++sf_run_n;
+ 			#endif
+-			core_run_forward_frame();
++            if (psp_mem03_enabled) {
++                static unsigned sampled_frames;
++                static uint64_t core_ns;
++                static struct timespec window;
++                struct timespec start, stop;
++                clock_gettime(CLOCK_MONOTONIC, &start);
++                if (!sampled_frames) window = start;
++                core_run_forward_frame();
++                clock_gettime(CLOCK_MONOTONIC, &stop);
++                core_ns += ((int64_t)stop.tv_sec - start.tv_sec) * 1000000000LL +
++                           stop.tv_nsec - start.tv_nsec;
++                ++sampled_frames;
++                int64_t elapsed_ns = ((int64_t)stop.tv_sec - window.tv_sec) * 1000000000LL +
++                                     stop.tv_nsec - window.tv_nsec;
++                if (elapsed_ns >= 5000000000LL) {
++                    fprintf(stderr, "PSP-MEM-03 timing frames=%u wall_ms=%llu core_ms=%llu\n",
++                            sampled_frames, (unsigned long long)elapsed_ns / 1000000,
++                            (unsigned long long)core_ns / 1000000);
++                    sampled_frames = 0;
++                    core_ns = 0;
++                }
++            } else {
++                core_run_forward_frame();
++            }
+ 			/* capture every REWIND_INTERVAL frames — per-frame serialize is too
+ 			 * heavy (chops audio) and drains the ring too fast. */
+ 			if (g_rw_buf && (++rw_fc % REWIND_INTERVAL) == 0)
