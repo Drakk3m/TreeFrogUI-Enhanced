@@ -167,29 +167,19 @@ void render_text_pillbox(uint16_t *framebuffer, int x, int y, const char *text,
                  text_color, is_bold);
 }
 
-void render_battery_colors(uint16_t *framebuffer, int pct, uint16_t bg_color,
-                           uint16_t accent_color) {
-  if (!framebuffer || pct < 0)
+void render_battery_at(uint16_t *framebuffer, int pct, uint16_t bg_color,
+                       uint16_t accent_color, int x, int y, int bw, int bh,
+                       bool compact) {
+  if (!framebuffer || pct < 0 || bw < 6 || bh < 6)
     return;
   if (pct > 100)
     pct = 100;
   extern int frogui_battery_charging(void);
   extern int frogui_battery_color_mode(void);
   int charging = frogui_battery_charging();
-
-  /* Same battery glyph in both modes. "Battery Colour Mode" just changes the
-   * fill colour to a level band: green 70-100, blue 30-70, red 0-30 (charging
-   * = green). Normal mode: accent fill, red under 15%. */
   int color_mode = frogui_battery_color_mode();
-
-  /* NextUI-style: rounded body + a little terminal nub, fill proportional. */
-  int compact = frogui_prominimal_style_active();
-  int bw = UI_S(compact ? 18 : 26), bh = UI_S(compact ? 10 : 13); /* body */
-  int nub_w = UI_S(compact ? 2 : 3), nub_h = bh / 2;
-  int pad = UI_S(2);
-  int x = SCREEN_WIDTH - PADDING - bw - nub_w;
-  int y = 10; /* header baseline area */
-
+  int nub_w = compact ? 2 : 3, nub_h = bh / 2;
+  int pad = 2;
   uint16_t outline = accent_color;
   uint16_t green = 0x2FE6; /* charging fill */
   uint16_t fillcol;
@@ -237,6 +227,15 @@ void render_battery_colors(uint16_t *framebuffer, int pct, uint16_t bg_color,
       (void)w;
     }
   }
+}
+
+void render_battery_colors(uint16_t *framebuffer, int pct, uint16_t bg_color,
+                           uint16_t accent_color) {
+  bool compact = frogui_prominimal_style_active();
+  int bw = UI_S(compact ? 18 : 26), bh = UI_S(compact ? 10 : 13);
+  render_battery_at(framebuffer, pct, bg_color, accent_color,
+                    SCREEN_WIDTH - PADDING - bw - UI_S(compact ? 2 : 3),
+                    10, bw, bh, compact);
 }
 
 void render_battery(uint16_t *framebuffer, int pct) {

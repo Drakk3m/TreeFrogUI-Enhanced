@@ -304,5 +304,18 @@
   "enhanced.context.no_emulator": "Emulador no disponible",
   "enhanced.context.settings": "Ajustes",
   "enhanced.context.back": "Volver",
-  "enhanced.context.diagnostic": "Diag."
+  "enhanced.context.diagnostic": "Diag.",
+  "enhanced.visual.library": "Tu biblioteca",
+  "enhanced.visual.platforms": "Plataformas",
+  "enhanced.visual.home": "Inicio",
+  "enhanced.visual.collection": "Biblioteca",
+  "enhanced.visual.gallery": "Galería de logros",
+  "enhanced.visual.unknown": "Progreso desconocido",
+  "enhanced.visual.local": "Local",
+  "enhanced.visual.locked": "Bloqueado",
+  "enhanced.visual.profile": "Perfil",
+  "enhanced.visual.studio_profile": "Perfil de Studio",
+  "enhanced.visual.local_achievements": "Logros locales",
+  "enhanced.visual.diagnostic_progress": "Progreso de diagnóstico",
+  "enhanced.visual.action_help": "A Elegir    B / R2 Cerrar"
 }

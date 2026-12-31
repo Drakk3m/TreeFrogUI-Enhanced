@@ -1238,17 +1238,16 @@ static void test_ra_home(const char *root) {
     assert(ra_trophy_icon.pixels && ra_trophy_icon.alpha[0] == 0);
     for (int i = 0; i < 4; i++) render_ra_home(frame);
     size_t painted = 0;
-    bool left_pill = false, right_pill = false, central_gap_clear = true;
+    bool avatar_painted = false;
     for (int y = 0; y < 480; y++)
         for (int x = 0; x < 640; x++)
             if (frame[y * 640 + x]) {
-                assert(y >= 39 && y < 97);
-                if (x < 120) left_pill = true;
-                if (x >= 310) right_pill = true;
-                if (x >= 120 && x < 310) central_gap_clear = false;
+                assert(y >= 17 && y < 46);
+                assert(x >= 338 && x < 572);
+                if (x < 365) avatar_painted = true;
                 painted++;
             }
-    assert(painted > 0 && left_pill && right_pill && central_gap_clear);
+    assert(painted > 0 && avatar_painted);
     free(frame);
     load_ra_home(directory);
     assert(!ra_home_profile_valid && !ra_avatar_icon.pixels);
@@ -1563,6 +1562,10 @@ static void test_enhanced_collections(const char *root) {
 }
 
 static void test_portable_details(const char *root) {
+    assert(!details_valid_timestamp((time_t)-1));
+    assert(!details_valid_timestamp((time_t)0));
+    assert(!details_valid_timestamp((time_t)12000));
+    assert(details_valid_timestamp((time_t)1785000000));
     snprintf(test_metadata_root, sizeof test_metadata_root, "%s", root);
     char path[MAX_PATH_LEN];
     const char *dirs[] = {"roms", "roms/nes", "cubegm", "cubegm/enhanced", "cubegm/enhanced/metadata"};
@@ -1601,6 +1604,15 @@ static void test_portable_details(const char *root) {
     assert(strcmp(details_metadata.original_title, "Portable title") == 0);
     assert(!strcmp(details_metadata.players, "2"));
     assert(!strcmp(details_metadata.provider, "LaunchBox"));
+    bool saved_profile = ra_home_profile_valid, saved_achievements = details_achievements_valid;
+    ra_home_profile_valid = details_achievements_valid = true;
+    ContextAction actions[8];
+    int maximum = context_actions(actions);
+    assert(maximum == 7 && enhanced_context_height(maximum, false) < SCREEN_HEIGHT - 2 * enh_y(43));
+    assert(actions[maximum - 1].button == FROG_BTN_B);
+    ra_home_profile_valid = saved_profile;
+    details_achievements_valid = saved_achievements;
+
     int saved_r2 = input_get_raw_bit(FROG_BTN_R2);
     input_set_raw_bit(FROG_BTN_R2, 9);
     press(FROG_BTN_R2);

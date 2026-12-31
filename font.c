@@ -62,7 +62,7 @@ static FontFace latin_font = {.buffer = latin_font_bytes};
 
 static hb_buffer_t *hb_buf = NULL;
 static int language_force_font_id = 0;
-static int render_scale = 100;
+static int render_scale = 100, render_pixels;
 static int active_face_size = 0;
 
 static CachedGlyph glyph_cache[GLYPH_CACHE_SIZE];
@@ -213,7 +213,7 @@ static void update_face_pixel_sizes(FontFace *face, int pixel_size) {
 }
 
 static void ensure_render_size(void) {
-  int pixel_size = (int)(ui_font_size * render_scale / 100.0f + 0.5f);
+  int pixel_size = render_pixels ? render_pixels : (int)(ui_font_size * render_scale / 100.0f + 0.5f);
   if (pixel_size < 1) pixel_size = 1;
   if (pixel_size == active_face_size) return;
   update_face_pixel_sizes(&primary_font, pixel_size);
@@ -238,8 +238,14 @@ void font_set_size(int pixels) {
 void font_set_render_scale(int percent) {
   if (percent < 50) percent = 50;
   if (percent > 100) percent = 100;
+  render_pixels = 0;
   render_scale = percent;
   ensure_render_size();
+}
+
+void font_set_render_pixels(int pixels) {
+    render_pixels = pixels > 0 && pixels <= 96 ? pixels : 0;
+    ensure_render_size();
 }
 
 int font_get_size(void) {
