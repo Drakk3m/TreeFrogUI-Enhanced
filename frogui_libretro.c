@@ -3258,7 +3258,7 @@ static void render_game_switcher(uint16_t *framebuffer) {
 
 /* The existing side-panel LRU also owns CoverFlow's bounded thumbnails.
  * A mode switch discards its previous entries, including negative results. */
-enum { BOXART_CLASSIC_SLOTS = 4, BOXART_FLOW_SLOTS = 7, BOXART_FLOW_EDGE = 192 };
+enum { BOXART_CLASSIC_SLOTS = 4, BOXART_FLOW_SLOTS = 7, BOXART_FLOW_EDGE = 250 };
 typedef struct {
     char path[1024];
     Thumbnail thumb;
@@ -5779,8 +5779,6 @@ static unsigned system_icon_clock;
 static int system_icon_pack = -1;
 static SystemIcon *cover_placeholder_icon;
 static SystemIcon *achievement_badge_icon;
-static SystemIcon *recents_platform_icon;
-static bool recents_platform_icon_probed;
 static bool cover_placeholder_probed;
 static bool achievement_badge_probed;
 #define SYSTEM_ICON_MISSING_N 32
@@ -5812,8 +5810,6 @@ static void system_icons_clear(void) {
     enhanced_home_frame = SYSTEM_CAROUSEL_FRAMES;
     cover_placeholder_icon = NULL;
     achievement_badge_icon = NULL;
-    recents_platform_icon = NULL;
-    recents_platform_icon_probed = false;
     cover_placeholder_probed = achievement_badge_probed = false;
 }
 
@@ -6026,10 +6022,6 @@ static SystemIcon *system_icon_load(const char *path,
     if (achievement_badge_icon == &system_icons[victim]) {
         achievement_badge_icon = NULL;
         achievement_badge_probed = false;
-    }
-    if (recents_platform_icon == &system_icons[victim]) {
-        recents_platform_icon = NULL;
-        recents_platform_icon_probed = false;
     }
     free(system_icons[victim].pixels);
     free(system_icons[victim].alpha);
@@ -6427,7 +6419,7 @@ static void render_ra_trophy(uint16_t *fb, int x, int y, int size) {
 static void render_ra_home(uint16_t *fb) {
     if (!ra_home_profile_valid &&
         ra_home_local_count < 0 && ra_home_v1_test_count < 0) return;
-    int icon = UI_S(50), gap = UI_S(8), trophy = UI_S(24);
+    int icon = UI_S(36), gap = UI_S(6), trophy = UI_S(20);
     int y = UI_S(39), right = SCREEN_WIDTH - UI_S(24);
     int text = ra_home_profile_valid ? font_measure_text(ra_home_profile.username) : 0;
     int max_text = SCREEN_WIDTH / 3;
@@ -6435,10 +6427,10 @@ static void render_ra_home(uint16_t *fb) {
     char count[48];
     int trophies = ra_home_local_count;
     if (trophies >= 0 && ra_home_v1_test_count >= 0)
-        snprintf(count, sizeof count, "%d  |  Test %d", trophies, ra_home_v1_test_count);
+        snprintf(count, sizeof count, "%d  |  %s %d", trophies, tr_or("enhanced.context.diagnostic", "Diag."), ra_home_v1_test_count);
     else if (trophies >= 0) snprintf(count, sizeof count, "%d", trophies);
     else if (ra_home_v1_test_count >= 0)
-        snprintf(count, sizeof count, "Test %d", ra_home_v1_test_count);
+        snprintf(count, sizeof count, "%s %d", tr_or("enhanced.context.diagnostic", "Diag."), ra_home_v1_test_count);
     else strcpy(count, "—");
     int count_width = font_measure_text(count);
     int left_width = gap + trophy + gap + count_width + gap;
@@ -6476,6 +6468,8 @@ static void render_ra_home(uint16_t *fb) {
                            ra_home_profile.username, COLOR_TEXT, tx, y,
                            text, icon + gap);
 }
+
+static bool enhanced_context_available(void);
 
 static void render_enhanced_home(uint16_t *fb) {
     const ThemePresentation *theme = theme_resource_presentation(enhanced_theme);
@@ -6547,6 +6541,7 @@ static void render_enhanced_home(uint16_t *fb) {
                               ITEM_HEIGHT, UI_S(6), COLOR_BG, 200);
     font_draw_text_clipped(fb, SCREEN_WIDTH, SCREEN_HEIGHT, title_x, label_y,
                            label, COLOR_TEXT, title_x, label_y, text, ITEM_HEIGHT);
+    if (enhanced_context_available()) return;
     const char *legend = tr("legend.enter_back");
     while (*legend == ' ') legend++;
     const char *separator = strstr(legend, "  ");
@@ -6802,12 +6797,6 @@ static bool coverflow_apps;
 static int coverflow_collection;
 static unsigned coverflow_apps_generation;
 static Thumbnail coverflow_app_art[BOXART_FLOW_SLOTS];
-typedef struct {
-    char text[96];
-    int width;
-} AppCardCaption;
-static AppCardCaption coverflow_app_captions[BOXART_FLOW_SLOTS][3];
-
 static int coverflow_spacing(const ThemePresentation *theme);
 
 static int coverflow_card_width(const ThemePresentation *theme, int width, bool selected,
@@ -6815,22 +6804,9 @@ static int coverflow_card_width(const ThemePresentation *theme, int width, bool 
     if (selected) return width;
     int scale = theme ? (int)theme->coverflow_side_scale_percent : 66;
     if (distant) scale = scale * 3 / 4;
-    int margin = 2 * (coverflow_spacing(theme) - width / 2 - UI_S(12));
+    int margin = 2 * (coverflow_spacing(theme) - width / 2 - UI_S(6));
     int scaled = width * scale / 100;
     return scaled < margin ? scaled : margin;
-}
-
-static void prepare_app_captions(const char *key, AppCardCaption captions[3]) {
-    const char *name = app_label(key);
-    const ThemePresentation *theme = theme_resource_presentation(enhanced_theme);
-    int central_width = SCREEN_WIDTH * 24 / 100;
-    for (int i = 0; i < 3; i++) {
-        int available = coverflow_card_width(theme, central_width, i == 0, i == 2) - UI_S(12);
-        font_set_render_scale(i == 0 ? 85 : 70);
-        fit_enhanced_title(captions[i].text, sizeof captions[i].text, name, available);
-        captions[i].width = font_measure_text(captions[i].text);
-    }
-    font_set_render_scale(100);
 }
 
 static const Thumbnail *prepare_app_cover(const char *key, Thumbnail *cover) {
@@ -6849,8 +6825,9 @@ static const Thumbnail *prepare_app_cover(const char *key, Thumbnail *cover) {
 }
 
 static bool coverflow_animating(void) {
-    return (enhanced_apps_view() || (enhanced_favorites_view() && !enhanced_details_view() && !enhanced_achievements_view()) ||
-           (enhanced_library_view() && !enhanced_details_view() && !enhanced_achievements_view())) &&
+    return (enhanced_apps_view() ||
+            ((enhanced_favorites_view() || enhanced_library_view() || enhanced_recents_view()) &&
+             !enhanced_details_view() && !enhanced_achievements_view())) &&
            coverflow_frame < SYSTEM_CAROUSEL_FRAMES;
 }
 
@@ -6861,6 +6838,14 @@ static void prepare_cover_placeholder(void) {
     ThemeResourceDescriptor resource;
     if (theme_resource_resolve(enhanced_theme, "cover.placeholder", &resource))
         cover_placeholder_icon = system_icon_load(resource.path, &resource);
+}
+
+static bool enhanced_context_available(void) {
+    return input_get_raw_bit(FROG_BTN_R2) >= 0 && !settings_menu_active &&
+           !core_picker_active && !search_kbd_active && !port_error_active &&
+           !usb_mode_confirm_active && !usb_mode_initiated_active &&
+           (enhanced_home_view() || enhanced_library_view() || enhanced_apps_view() ||
+            enhanced_recents_view() || enhanced_favorites_view());
 }
 
 static void prepare_enhanced_library(bool theme_changed) {
@@ -6887,7 +6872,7 @@ static void prepare_enhanced_library(bool theme_changed) {
     if (selected_index < 0) selected_index = 0;
     if (selected_index >= entry_count) selected_index = entry_count - 1;
 
-    bool motion = collection != 2 && enhanced_home_motion_enabled() && !enhanced_details_view() && !enhanced_achievements_view();
+    bool motion = enhanced_home_motion_enabled() && !enhanced_details_view() && !enhanced_achievements_view();
     bool moving = coverflow_target >= 0 && coverflow_target != selected_index && motion;
     if (coverflow_target != selected_index || (!apps && coverflow_title_generation != filelist_scan_generation)) {
         if (apps) {
@@ -6914,7 +6899,7 @@ static void prepare_enhanced_library(bool theme_changed) {
         coverflow_frame = SYSTEM_CAROUSEL_FRAMES;
     }
 
-    int neighbors = collection == 2 ? 0 : coverflow_neighbors();
+    int neighbors = coverflow_neighbors();
     int first = (int)floorf(coverflow_from) - neighbors;
     int last = (int)ceilf(coverflow_from) + neighbors + 1;
     if (first > selected_index - neighbors) first = selected_index - neighbors;
@@ -6925,7 +6910,6 @@ static void prepare_enhanced_library(bool theme_changed) {
         return;
     for (int i = first; i < last; i++) {
         if (apps) {
-            prepare_app_captions(entries[i].name, coverflow_app_captions[i - first]);
             coverflow_images[i - first] =
                 prepare_app_cover(entries[i].name, &coverflow_app_art[i - first]);
         } else {
@@ -6948,7 +6932,7 @@ static void coverflow_title(uint16_t *fb, int y) {
 }
 
 static int coverflow_spacing(const ThemePresentation *theme) {
-    int spacing = SCREEN_WIDTH / 5 + (theme ? (int)theme->coverflow_spacing - 8 : 0);
+    int spacing = SCREEN_WIDTH * 29 / 100 + (theme ? (int)theme->coverflow_spacing - 8 : 0);
     /* Clamp extreme theme spacing so outer neighbors stay inside the panel. */
     if (spacing > SCREEN_WIDTH / 5) spacing = SCREEN_WIDTH / 5;
     if (spacing < SCREEN_WIDTH / 6) spacing = SCREEN_WIDTH / 6;
@@ -6983,8 +6967,8 @@ static void render_coverflow_item(uint16_t *fb, int index, float visual) {
     const ThemePresentation *theme = theme_resource_presentation(enhanced_theme);
     int spacing = coverflow_spacing(theme);
     int center = SCREEN_WIDTH / 2 + (int)(distance * spacing);
-    int width = SCREEN_WIDTH * 24 / 100;
-    int height = SCREEN_HEIGHT * 47 / 100;
+    int width = SCREEN_WIDTH * 38 / 100;
+    int height = SCREEN_HEIGHT * 55 / 100;
     int scaled_width = coverflow_card_width(theme, width, selected, depth > 1.1f);
     if (scaled_width <= 0) return;
     if (!selected) {
@@ -7002,42 +6986,11 @@ static void render_coverflow_item(uint16_t *fb, int index, float visual) {
     int y = SCREEN_HEIGHT * 44 / 100 - height / 2 + (selected ? 0 : (int)(depth * UI_S(7)));
     int x = center - width / 2;
     const Thumbnail *cover = coverflow_images[index - coverflow_first];
-    if (coverflow_apps) {
-        render_rounded_rect_alpha(fb, x - UI_S(4), y - UI_S(4), width + UI_S(8),
-                                  height + UI_S(8), UI_S(9), COLOR_SELECT_BG,
-                                  selected ? 230 : 66);
-        render_rounded_rect(fb, x - UI_S(2), y - UI_S(2), width + UI_S(4),
-                            height + UI_S(4), UI_S(8), COLOR_LEGEND_BG);
-        if (selected)
-            render_rounded_rect_alpha(fb, x - UI_S(2), y - UI_S(2), width + UI_S(4),
-                                      height + UI_S(4), UI_S(8), COLOR_SELECT_BG, 42);
-        int inset = width / 5;
-        int art_height = height * 64 / 100;
-        uint16_t color = COLOR_LEGEND;
-        if (cover)
-            render_thumbnail_contained(fb, cover, x + inset, y + UI_S(8),
-                                       width - 2 * inset, art_height);
-        else
-            render_app_cover_fallback(fb, entries[index].name, center,
-                                      y + art_height / 2 + UI_S(8), width - 2 * inset, color);
-        int caption_width = width - UI_S(12);
-        if (caption_width > 0) {
-            int kind = selected ? 0 : depth > 1.1f ? 2 : 1;
-            const AppCardCaption *caption = &coverflow_app_captions[index - coverflow_first][kind];
-            int label_width = caption->width < caption_width ? caption->width : caption_width;
-            int label_x = center - label_width / 2;
-            int label_y = y + height * 76 / 100;
-            font_set_render_scale(selected ? 85 : 70);
-            font_draw_text_clipped(fb, SCREEN_WIDTH, SCREEN_HEIGHT, label_x, label_y,
-                                   caption->text, color, label_x, label_y, label_width, ITEM_HEIGHT);
-            font_set_render_scale(100);
-        }
+    if (coverflow_apps && !cover) {
+        render_app_cover_fallback(fb, entries[index].name, center, y + height / 2,
+                                  width * 2 / 3, COLOR_TEXT);
         return;
     }
-    render_rounded_rect_alpha(fb, x - UI_S(4), y - UI_S(4),
-                              width + UI_S(8), height + UI_S(8), UI_S(8),
-                              selected ? COLOR_SELECT_BG : COLOR_BG,
-                              selected ? (theme ? theme->coverflow_selection_opacity : 142) : 120);
     if (cover) {
         render_thumbnail_contained(fb, cover, x, y, width, height);
     } else if (cover_placeholder_icon) {
@@ -7075,11 +7028,14 @@ static void render_coverflow_cards(uint16_t *fb) {
 
 static void render_enhanced_library(uint16_t *fb) {
     bool favorites = enhanced_favorites_view();
-    render_header(fb, favorites ? tr("folder.favourites") : system_display_name(get_basename(current_path)));
+    bool recents = enhanced_recents_view();
+    render_header(fb, favorites ? tr("folder.favourites") : recents ? tr("tab.recents")
+                  : system_display_name(get_basename(current_path)));
     if (entry_count <= 0) {
         const char *message = favorites
             ? tr_or("enhanced.favorites.empty", "No favorites yet")
-            : tr_or("enhanced.library.empty", "No games in this collection");
+            : recents ? tr_or("enhanced.recents.empty", "No recent games")
+                      : tr_or("enhanced.library.empty", "No games in this collection");
         if (favorites)
             enhanced_home_utility_icon(fb, ENHANCED_HOME_FAVOURITES, SCREEN_WIDTH / 2,
                                        SCREEN_HEIGHT / 3, UI_S(70), COLOR_TEXT);
@@ -7091,6 +7047,7 @@ static void render_enhanced_library(uint16_t *fb) {
                            (SCREEN_WIDTH - font_measure_text(tip)) / 2,
                            SCREEN_HEIGHT / 2 + ITEM_HEIGHT, tip, COLOR_TEXT);
         }
+        if (enhanced_context_available()) return;
         if (favorites)
             font_draw_text(fb, SCREEN_WIDTH, SCREEN_HEIGHT, UI_S(22), SCREEN_HEIGHT - ITEM_HEIGHT - UI_S(5),
                            tr_or("enhanced.recents.back", "B Back"), COLOR_LEGEND);
@@ -7099,6 +7056,13 @@ static void render_enhanced_library(uint16_t *fb) {
     }
     render_coverflow_cards(fb);
     coverflow_title(fb, SCREEN_HEIGHT * 76 / 100);
+    if (recents && !p9_rom_available) {
+        const char *label = tr_or("enhanced.recents.missing", "ROM unavailable");
+        font_draw_text(fb, SCREEN_WIDTH, SCREEN_HEIGHT,
+                       (SCREEN_WIDTH - font_measure_text(label)) / 2,
+                       SCREEN_HEIGHT * 83 / 100, label, COLOR_DISABLED);
+    }
+    if (enhanced_context_available()) return;
     if (favorites)
         font_draw_text(fb, SCREEN_WIDTH, SCREEN_HEIGHT, UI_S(22), SCREEN_HEIGHT - ITEM_HEIGHT - UI_S(5),
                        tr_or("enhanced.favorites.actions", "A Details   B Back"), COLOR_LEGEND);
@@ -7120,6 +7084,7 @@ static void render_enhanced_apps(uint16_t *fb) {
         font_draw_text(fb, SCREEN_WIDTH, SCREEN_HEIGHT, (SCREEN_WIDTH - font_measure_text(message)) / 2,
                        SCREEN_HEIGHT / 2, message, COLOR_TEXT);
     }
+    if (enhanced_context_available()) return;
     const char *hint = entry_count > 0
         ? tr_or("enhanced.apps.controls", "A Open    B Back")
         : tr_or("enhanced.details.achievement_back", "B Back");
@@ -7499,9 +7464,10 @@ static void render_details_information(uint16_t *fb, int index, int y) {
     const char *platform_name = system_display_name(*platform ? platform : get_basename(current_path));
     snprintf(line, sizeof line, "%s%s%s", platform_name, *format ? " / " : "", format);
     details_info_line(&view, line, COLOR_TEXT);
-    snprintf(line, sizeof line, "%s: %s", tr_or("enhanced.details.rom", "ROM"),
-             rom_name);
-    details_info_line(&view, line, COLOR_TEXT);
+    if (input_get_raw_bit(FROG_BTN_R2) < 0) {
+        snprintf(line, sizeof line, "%s: %s", tr_or("enhanced.details.rom", "ROM"), rom_name);
+        details_info_line(&view, line, COLOR_TEXT);
+    }
 
     if (details_play_stats.seconds > 0) {
         char total[32], last[32];
@@ -7755,6 +7721,7 @@ static void render_enhanced_achievements(uint16_t *fb) {
     y += UI_S(8);
     render_details_description(fb, item.description, x, y, width, step,
                                SCREEN_HEIGHT - ITEM_HEIGHT - UI_S(26));
+    if (enhanced_context_available()) return;
     const char *hint = details_achievement_count() > 1
                      ? tr_or("enhanced.details.achievement_controls", "Up/Down  Browse    B  Back")
                      : tr_or("enhanced.details.achievement_back", "B  Back");
@@ -7793,9 +7760,6 @@ static void render_enhanced_game_details(uint16_t *fb) {
     if (silhouette_width < UI_S(2)) silhouette_width = UI_S(2);
     int x = center - silhouette_width / 2;
     int y = (int)(source_y + (target_y - source_y) * eased);
-    render_rounded_rect_alpha(fb, x - UI_S(4), y - UI_S(4),
-                              silhouette_width + UI_S(8), height + UI_S(8),
-                              UI_S(8), COLOR_BG, 140);
     if (cover) {
         render_thumbnail_projected(fb, cover, center - width / 2, y,
                                    width, height, flip);
@@ -7823,6 +7787,7 @@ static void render_enhanced_game_details(uint16_t *fb) {
         render_ra_trophy(fb, label - glyph - UI_S(5), footer, glyph);
         font_draw_text(fb, SCREEN_WIDTH, SCREEN_HEIGHT, label, footer, gallery, COLOR_LEGEND);
     }
+    if (enhanced_context_available()) return;
     char path[MAX_PATH_LEN];
     if (selected_game_path(selected_index, path, sizeof path)) {
         bool favorite = favorites_is_favorited_path(path);
@@ -7904,7 +7869,6 @@ static int load_bounded_screenshot_thumbnail(const char *game, Thumbnail *thumb)
     return 0;
 }
 
-#include "enhanced_recents.h"
 
 static void render_browser_grid(uint16_t *fb) {
     const RenderTheme *theme = render_theme_current();
@@ -8082,8 +8046,7 @@ static void toggle_details_favorite(void) {
     ui_toast_show(already ? "Removed from Favourites" : "Added to Favourites");
 }
 
-static void handle_input(void) {
-    input_update();
+static void handle_navigation_input(void) {
 
     if (enhanced_achievements_view()) {
         if (input_was_pressed(FROG_BTN_START)) {
@@ -8826,6 +8789,133 @@ static void handle_input(void) {
 input_done:;
 }
 
+typedef struct {
+    FrogButton button;
+    const char *key, *label;
+} ContextAction;
+
+static bool context_open, context_technical;
+static int context_index;
+
+static int context_actions(ContextAction actions[8]) {
+    int count = 0;
+    bool has_rom = selected_index >= 0 && selected_index < entry_count &&
+                   !entries[selected_index].is_dir;
+#define ACTION(button, key, label) actions[count++] = (ContextAction){button, key, label}
+    if (enhanced_achievements_view()) {
+        ACTION(FROG_BTN_L2, "enhanced.context.details", "Game details");
+    } else if (enhanced_details_view()) {
+        ACTION(FROG_BTN_A, "enhanced.context.play", "Play");
+        ACTION(FROG_BTN_Y, "enhanced.context.favorite", "Toggle favorite");
+        if (details_achievements_valid)
+            ACTION(FROG_BTN_L2, "enhanced.context.achievements", "Achievements");
+        if (has_rom) ACTION(FROG_BTN_COUNT, "enhanced.context.technical", "File and emulator");
+    } else {
+        if ((selected_index >= 0 && selected_index < entry_count) || enhanced_home_view())
+            ACTION(FROG_BTN_A, "enhanced.context.open", "Open selected");
+        if (has_rom && enhanced_recents_view())
+            ACTION(FROG_BTN_X, "enhanced.context.details", "Game details");
+        if (has_rom && (enhanced_library_view() || enhanced_recents_view() || enhanced_favorites_view()))
+            ACTION(FROG_BTN_COUNT, "enhanced.context.technical", "File and emulator");
+    }
+    if (enhanced_home_view() && favorites_get_count() > 0)
+        ACTION(FROG_BTN_Y, "folder.favourites", "Favorites");
+    ACTION(FROG_BTN_START, "enhanced.context.settings", "Settings");
+    if (!enhanced_home_view()) ACTION(FROG_BTN_B, "enhanced.context.back", "Back");
+#undef ACTION
+    return count;
+}
+
+static void handle_input(void) {
+    input_update();
+    if (!enhanced_context_available()) {
+        context_open = context_technical = false;
+    } else if (input_was_pressed(FROG_BTN_R2)) {
+        context_open = !context_open;
+        context_technical = false;
+        context_index = 0;
+        return;
+    } else if (context_open) {
+        if (input_was_pressed(FROG_BTN_B)) {
+            if (context_technical) context_technical = false;
+            else context_open = false;
+        } else if (!context_technical) {
+            ContextAction actions[8];
+            int count = context_actions(actions);
+            if (context_index >= count) context_index = count - 1;
+            if (input_repeat(FROG_BTN_UP) && context_index > 0) context_index--;
+            if (input_repeat(FROG_BTN_DOWN) && context_index + 1 < count) context_index++;
+            if (input_was_pressed(FROG_BTN_A)) {
+                FrogButton button = actions[context_index].button;
+                if (button == FROG_BTN_COUNT) context_technical = true;
+                else {
+                    context_open = false;
+                    input_dispatch_button(button, handle_navigation_input);
+                }
+            }
+        }
+        return;
+    }
+    handle_navigation_input();
+}
+
+static void render_enhanced_context(uint16_t *fb) {
+    if (!enhanced_context_available()) return;
+    const char *hint = tr_or("enhanced.context.hint", "R2  Menu");
+    int footer = SCREEN_HEIGHT - ITEM_HEIGHT - UI_S(5);
+    font_draw_text(fb, SCREEN_WIDTH, SCREEN_HEIGHT, UI_S(22), footer, hint, COLOR_LEGEND);
+    if (!context_open) return;
+
+    ContextAction actions[8];
+    int count = context_actions(actions);
+    int w = SCREEN_WIDTH * 55 / 100;
+    int x = SCREEN_WIDTH - w - UI_S(20), y = SCREEN_HEIGHT / 4;
+    int row = ITEM_HEIGHT + UI_S(5);
+    int panel_height = (context_technical ? 4 : count + 1) * row + UI_S(12);
+    render_rounded_rect_alpha(fb, 0, 0, SCREEN_WIDTH, SCREEN_HEIGHT, 0, 0, 128);
+    render_rounded_rect(fb, x, y, w, panel_height, UI_S(10), COLOR_BG);
+    x += UI_S(12);
+    y += UI_S(8);
+    w -= UI_S(24);
+    const char *title = context_technical
+        ? tr_or("enhanced.context.technical", "File and emulator")
+        : tr_or("enhanced.context.title", "Actions");
+    render_details_text(fb, title, x, y, w, row, COLOR_HEADER);
+    y += row;
+    if (context_technical) {
+        char path[MAX_PATH_LEN], parent[MAX_PATH_LEN];
+        if (!selected_game_path(selected_index, path, sizeof path)) return;
+        snprintf(parent, sizeof parent, "%s", path);
+        char *slash = strrchr(parent, '/');
+        if (slash) *slash = 0;
+        const char *folder = get_console_folder(path);
+        const char *core = core_override_lookup(path, parent);
+        if (!core) {
+            if (is_psp_folder(folder) && access(PPSSPP_BIN, X_OK) == 0) core = PPSSPP_BIN;
+            else if (is_ps1_folder(folder) && access(PCSX4ALL_BIN, F_OK) == 0) core = PCSX4ALL_BIN;
+            else core = get_core_for_folder(folder);
+        }
+        if (!core) core = get_core_for_extension(path);
+        render_details_text(fb, get_basename(path), x, y, w, 2 * row, COLOR_TEXT);
+        render_details_text(fb, core ? get_basename(core) :
+                            tr_or("enhanced.context.no_emulator", "Emulator unavailable"),
+                            x, y + row, w, row, COLOR_TEXT);
+        return;
+    }
+    for (int i = 0; i < count; i++, y += row) {
+        const ContextAction *action = &actions[i];
+        bool selected = i == context_index;
+        if (selected) render_rounded_rect(fb, x - UI_S(4), y, w + UI_S(8), row,
+                                         UI_S(5), COLOR_SELECT_BG);
+        uint16_t color = selected ? COLOR_SELECT_TEXT : COLOR_TEXT;
+        const char *button = input_btn_name(action->button == FROG_BTN_COUNT ? FROG_BTN_A : action->button);
+        int right = font_measure_text(button);
+        render_details_text(fb, tr_or(action->key, action->label), x, y,
+                            w - right - UI_S(8), row, color);
+        render_details_text(fb, button, x + w - right, y, right, row, color);
+    }
+}
+
 /* ---- libretro API ---- */
 
 unsigned retro_api_version(void) { return RETRO_API_VERSION; }
@@ -9255,9 +9345,6 @@ bool retro_load_game(const struct retro_game_info *info) {
 
 void retro_unload_game(void) {
     stop_details_portable_metadata();
-    free(enhanced_recents_screenshot.data);
-    enhanced_recents_screenshot = (Thumbnail){0};
-    enhanced_recents_game[0] = 0;
     free_thumbnail(&details_badge);
     details_badge_game = -1;
     details_achievement_game = -1;
@@ -9716,7 +9803,7 @@ void retro_run(void) {
         RB(RETRO_DEVICE_ID_JOYPAD_A, 13);    RB(RETRO_DEVICE_ID_JOYPAD_B, 14);
         RB(RETRO_DEVICE_ID_JOYPAD_X, 12);    RB(RETRO_DEVICE_ID_JOYPAD_Y, 15);
         RB(RETRO_DEVICE_ID_JOYPAD_L, 10);    RB(RETRO_DEVICE_ID_JOYPAD_R, 11);
-        RB(RETRO_DEVICE_ID_JOYPAD_L2, 8);
+        RB(RETRO_DEVICE_ID_JOYPAD_L2, 8);   RB(RETRO_DEVICE_ID_JOYPAD_R2, 9);
         RB(RETRO_DEVICE_ID_JOYPAD_START, 3); RB(RETRO_DEVICE_ID_JOYPAD_SELECT, 0);
         #undef RB
         input_set_ext_raw(raw);
@@ -9752,7 +9839,6 @@ void retro_run(void) {
     prepare_details_metrics();
     prepare_details_portable_metadata();
     prepare_details_achievements(SDCARD_BASE);
-    prepare_enhanced_recents();
     prepare_details_badge();
     RenderThemeScreen theme_screen = (settings_menu_active || viewing_info) ? RENDER_SCREEN_SETTINGS :
         viewing_recents ? RENDER_SCREEN_RECENTS :
@@ -10005,6 +10091,9 @@ void retro_run(void) {
         static unsigned last_sig = 0; static int first = 1;
         unsigned sig = 5381u;
         sig = sig*33u + (unsigned)ui_toast_frames;
+        sig = sig*33u + (unsigned)context_open;
+        sig = sig*33u + (unsigned)context_technical;
+        sig = sig*33u + (unsigned)context_index;
         sig = sig*33u + (unsigned)view_transition_frame;
         /* Include modal state in the presentation signature.  Without this,
          * B correctly cancelled USB mode but the compositor skipped the next
@@ -10146,9 +10235,7 @@ void retro_run(void) {
             render_enhanced_achievements(framebuffer);
         } else if (enhanced_details_view()) {
             render_enhanced_game_details(framebuffer);
-        } else if (enhanced_recents_view()) {
-            render_enhanced_recents(framebuffer);
-        } else if (enhanced_library_view() || enhanced_favorites_view()) {
+        } else if (enhanced_library_view() || enhanced_favorites_view() || enhanced_recents_view()) {
             render_enhanced_library(framebuffer);
         } else if (browser_grid_view()) {
             render_browser_grid(framebuffer);
@@ -10294,6 +10381,7 @@ void retro_run(void) {
         }
     }
 
+    render_enhanced_context(framebuffer);
     if (ui_toast_frames > 0 && !port_error_active) {
         render_toast(framebuffer, ui_toast_text);
         ui_toast_frames--;

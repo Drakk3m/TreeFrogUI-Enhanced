@@ -1537,21 +1537,18 @@ static void test_enhanced_collections(const char *root) {
     measure_allocations = true;
     prepare_enhanced_library(false);
     prepare_details_metrics();
-    prepare_enhanced_recents();
     measure_allocations = false;
     printf("P9 cold preparation: %lld ms; %zu bytes requested by wrapped malloc; "
-           "largest %zu bytes; selected screenshot %zu bytes\n",
-           monotonic_ms() - preparation_started, allocation_bytes, largest_allocation,
-           (size_t)enhanced_recents_screenshot.width * enhanced_recents_screenshot.height * 2);
-    assert(enhanced_recents_screenshot.width == 320 && enhanced_recents_screenshot.height == 240);
+           "largest %zu bytes\n",
+           monotonic_ms() - preparation_started, allocation_bytes, largest_allocation);
+    assert(coverflow_collection == 2 && coverflow_target == 0);
     press(FROG_BTN_X);
     assert(enhanced_details_view());
     press(FROG_BTN_B);
     assert(enhanced_recents_view() && selected_index == 0);
     press(FROG_BTN_RIGHT);
     prepare_enhanced_library(false);
-    prepare_enhanced_recents();
-    assert(selected_index == 1 && !enhanced_recents_screenshot.data);
+    assert(selected_index == 1 && coverflow_target == 1);
     press(FROG_BTN_RIGHT);
     assert(selected_index == 1);
     assert(unlink(capture) == 0);
@@ -1561,8 +1558,7 @@ static void test_enhanced_collections(const char *root) {
     write_cover_bmp(capture, 641, 480);
     assert(!load_bounded_screenshot_thumbnail(first, &screen));
     press(FROG_BTN_B);
-    prepare_enhanced_recents();
-    assert(enhanced_home_view() && !enhanced_recents_screenshot.data);
+    assert(enhanced_home_view());
     puts("PASS P9 cross-platform collections, metadata, favorite removal, history, screenshots and Details");
 }
 
@@ -1582,12 +1578,12 @@ static void test_portable_details(const char *root) {
     FILE *doc = fopen(path, "wb");
     assert(doc);
     fputs("{\"schema_version\":1,\"platform\":\"FC\",\"games\":[{"
-          "\"rom\":\"roms/nes/First.nes\",\"identity\":{\"method\":\"sha256-full-v1\","
-          "\"digest\":\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\"},"
-          "\"metadata\":{\"original_title\":{\"value\":\"Portable title\",\"source\":\"LaunchBox\"},"
-          "\"description\":{\"source\":\"LaunchBox\",\"value\":\"", doc);
+          "\"rom\":\"First.nes\",\"identity\":{\"algorithm\":\"sha256\","
+          "\"content_hash\":\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\"},"
+          "\"source\":{\"provider\":\"LaunchBox\"},"
+          "\"metadata\":{\"original_title\":\"Portable title\",\"players\":2,\"description\":\"", doc);
     for (int i = 0; i < 50; i++) fputs("A readable line of description.\\n", doc);
-    fputs("\"}}}]}", doc);
+    fputs("\"}}]}", doc);
     assert(fclose(doc) == 0);
 
     snprintf(g_roms_path, sizeof g_roms_path, "%s/roms", root);
@@ -1603,6 +1599,22 @@ static void test_portable_details(const char *root) {
         usleep(2000);
     }
     assert(strcmp(details_metadata.original_title, "Portable title") == 0);
+    assert(!strcmp(details_metadata.players, "2"));
+    assert(!strcmp(details_metadata.provider, "LaunchBox"));
+    int saved_r2 = input_get_raw_bit(FROG_BTN_R2);
+    input_set_raw_bit(FROG_BTN_R2, 9);
+    press(FROG_BTN_R2);
+    assert(context_open && enhanced_details_view());
+    press(FROG_BTN_RIGHT);
+    press(FROG_BTN_L2);
+    press(FROG_BTN_START);
+    assert(context_open && enhanced_details_view() && selected_index == 0);
+    press(FROG_BTN_DOWN);
+    assert(context_index == 1 && details_info_scroll == 0);
+    press(FROG_BTN_B);
+    assert(!context_open && enhanced_details_view() && selected_index == 0);
+    input_set_raw_bit(FROG_BTN_R2, saved_r2);
+
     uint16_t *frame = calloc((size_t)SCREEN_WIDTH * SCREEN_HEIGHT, sizeof *frame);
     assert(frame);
     render_details_information(frame, selected_index, HEADER_HEIGHT + UI_S(20));

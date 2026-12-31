@@ -292,5 +292,17 @@
   "enhanced.advanced": "Avanzado",
   "enhanced.advanced.description": "Caché de archivos, aplicaciones y reloj emulado.",
   "enhanced.retroachievements": "RetroAchievements",
-  "enhanced.retroachievements.description": "Consulta la disponibilidad y el progreso de logros sin conexión, cuando sean compatibles."
+  "enhanced.retroachievements.description": "Consulta la disponibilidad y el progreso de logros sin conexión, cuando sean compatibles.",
+  "enhanced.context.title": "Acciones",
+  "enhanced.context.hint": "R2  Menú",
+  "enhanced.context.open": "Abrir selección",
+  "enhanced.context.play": "Jugar",
+  "enhanced.context.details": "Detalles del juego",
+  "enhanced.context.favorite": "Cambiar favorito",
+  "enhanced.context.achievements": "Logros",
+  "enhanced.context.technical": "Archivo y emulador",
+  "enhanced.context.no_emulator": "Emulador no disponible",
+  "enhanced.context.settings": "Ajustes",
+  "enhanced.context.back": "Volver",
+  "enhanced.context.diagnostic": "Diag."
 }

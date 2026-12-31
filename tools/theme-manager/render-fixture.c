@@ -8,26 +8,10 @@ void *__wrap_malloc(size_t size) {
     return __real_malloc(size);
 }
 
-static void demo_capture(uint16_t *pixels) {
-    for (int y = 0; y < 240; y++) {
-        for (int x = 0; x < 320; x++) {
-            int sky = 115 + y / 4;
-            uint16_t color = RGB565(33, sky, 202);
-            int hill = 112 + (x / 17 % 6) * 7;
-            if (y > hill + (x % 17) / 2) color = RGB565(79,129,90);
-            if (y > 171) color = ((x / 12 + y / 10) % 2) ? RGB565(124,84,69) : RGB565(141,99,75);
-            if (y >= 159 && y <= 172) color = RGB565(144,184,72);
-            if (x >= 79 && x <= 95 && y >= 144 && y <= 158) color = RGB565(245,187,87);
-            if (x >= 82 && x <= 94 && y >= 132 && y <= 144) color = RGB565(237,88,105);
-            if (x >= 146 && x <= 178 && y >= 123 && y <= 134) color = RGB565(178,135,96);
-            pixels[y * 320 + x] = color;
-        }
-    }
-}
 
 int main(int argc, char **argv) {
     if (argc != 3) return 2;
-    static uint16_t frame[640 * 480], capture[320 * 240];
+    static uint16_t frame[640 * 480];
     static DirEntry platforms[] = {
         {.name="NES", .is_dir=1}, {.name="SNES", .is_dir=1}, {.name="GBA", .is_dir=1},
         {.name="MD", .is_dir=1}
@@ -54,13 +38,15 @@ int main(int argc, char **argv) {
     bool settings = !strcmp(mode, "settings");
     bool gallery = !strcmp(mode, "gallery");
     bool dialog = !strcmp(mode, "dialog");
-    bool details = !strcmp(mode, "details");
+    bool menu = !strcmp(mode, "context");
+    bool details = menu || !strcmp(mode, "details");
     bool favorites = !strncmp(mode, "favorites", 9);
     bool empty = strstr(mode, "empty") != NULL;
     static DirEntry applications[] = {
         {.name="activity", .is_dir=1}, {.name="usbmode", .is_dir=1},
         {.name="ebook", .is_dir=1}
     };
+    input_set_raw_bit(FROG_BTN_R2, 9);
     if (home) {
         entries = platforms;
         entry_count = sizeof platforms / sizeof platforms[0];
@@ -79,6 +65,7 @@ int main(int argc, char **argv) {
         settings_build_vis_rows();
         prepare_enhanced_settings_icons(true);
     } else {
+        snprintf(current_path, sizeof current_path, "%s/GBA", ROMS_PATH);
         entries = games;
         entry_count = empty ? 0 : 3;
         selected_index = 1;
@@ -105,15 +92,13 @@ int main(int argc, char **argv) {
         strcpy(details_title_text, "Tiny Atlas");
         coverflow_title_width = font_measure_text(coverflow_title_text);
         strcpy(collection_fields[FILELIST_RELEASE_DATE], "2003");
-        strcpy(enhanced_recents_platform, "GBA");
         strcpy(enhanced_settings_navigation.state.platform_id, "GBA");
         selected_favorite = p9_rom_available = true;
         details_play_stats = (DetailsPlayStats){ .last = 1785000000, .seconds = 7200,
                                                .last_seconds = 750, .runs = 7 };
-        if (viewing_recents) {
-            demo_capture(capture);
-            enhanced_recents_screenshot = (Thumbnail){.data=capture, .width=320, .height=240};
-        }
+        if (details) enhanced_settings_navigation.state.screen = NAV_GAME_DETAILS;
+        if (gallery) enhanced_settings_navigation.state.screen = NAV_ACHIEVEMENTS_GALLERY;
+        if (menu) context_open = true;
         if (gallery) {
             details_achievements_valid = true;
             details_achievements.game_id = 1;
@@ -148,8 +133,8 @@ int main(int argc, char **argv) {
         else if (settings) render_enhanced_settings_menu();
         else if (gallery) render_enhanced_achievements(frame);
         else if (dialog) render_usb_confirm();
-        else if (!viewing_recents) render_enhanced_library(frame);
-        else render_enhanced_recents(frame);
+        else render_enhanced_library(frame);
+        render_enhanced_context(frame);
     }
     measure_draw = false;
     fprintf(stderr,"%s: %lld ms/%d frames; %zu native allocations; max request %zu bytes\n",
