@@ -6933,9 +6933,11 @@ static void coverflow_title(uint16_t *fb, int y) {
 
 static int coverflow_spacing(const ThemePresentation *theme) {
     int spacing = SCREEN_WIDTH * 29 / 100 + (theme ? (int)theme->coverflow_spacing - 8 : 0);
-    /* Clamp extreme theme spacing so outer neighbors stay inside the panel. */
-    if (spacing > SCREEN_WIDTH / 5) spacing = SCREEN_WIDTH / 5;
-    if (spacing < SCREEN_WIDTH / 6) spacing = SCREEN_WIDTH / 6;
+    /* Fit the larger center cover and leave room for the configured neighbors. */
+    int limit = coverflow_neighbors() > 1 ? SCREEN_WIDTH * 23 / 100
+                                          : SCREEN_WIDTH * 30 / 100;
+    if (spacing > limit) spacing = limit;
+    if (spacing < SCREEN_WIDTH * 22 / 100) spacing = SCREEN_WIDTH * 22 / 100;
     return spacing;
 }
 
