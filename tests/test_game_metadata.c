@@ -111,6 +111,29 @@ int main(void) {
     assert(lookup(&cache, "roms/snes/Twin.sfc", &out));
     assert(!strcmp(out.original_title, "SNES alias"));
 
+    const char studio_null[] =
+        "{\"schema_version\":1,\"platform\":\"FC\",\"games\":[{"
+        "\"rom\":\"Twin.nes\",\"identity\":{\"algorithm\":\"sha256\",\"content_hash\":null},"
+        "\"metadata\":{\"original_title\":\"Studio title\",\"players\":2,\"rating\":null},"
+        "\"source\":{\"provider\":\"LaunchBox\",\"external_id\":null}}]}";
+    put("cubegm/enhanced/metadata/FC.json", studio_null);
+    assert(!lookup(&cache, "FC/Twin.nes", &out)); /* Mixed card, ambiguous basename. */
+    remove_path("roms/nes/Twin.nes", false);
+    game_metadata_cache_clear(&cache);
+    assert(lookup(&cache, "FC/Twin.nes", &out));
+    assert(!strcmp(out.original_title, "Studio title") && !strcmp(out.players, "2") &&
+           !strcmp(out.provider, "LaunchBox") && !*out.rating);
+    put("roms/nes/Twin.nes", "");
+    file = platform("FC");
+    fprintf(file, "{\"rom\":\"Twin.nes\",\"identity\":{\"algorithm\":\"sha256\","
+                  "\"content_hash\":\"%s\"},\"metadata\":{\"original_title\":\"Verified\"}}",
+            empty_hash);
+    finish(file, "FC");
+    assert(lookup(&cache, "FC/Twin.nes", &out) && !strcmp(out.original_title, "Verified"));
+    put("FC/Twin.nes", "different");
+    assert(!lookup(&cache, "FC/Twin.nes", &out) && !*out.original_title);
+    put("FC/Twin.nes", "");
+
     const char *invalid[] = {
         "{\"games\":[],\"platform\":\"FC\",\"schema_version\":2}",
         "{\"games\":[],\"platform\":\"MD\",\"schema_version\":1}",

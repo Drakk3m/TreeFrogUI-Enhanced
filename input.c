@@ -112,6 +112,7 @@ void input_reset_defaults(void) {
      * unrelated signal, not FN). */
     if (!input_fn_available())
         remap_bits[FROG_BTN_FN] = -1;
+    if (input_fn_available()) remap_bits[FROG_BTN_R2] = 9;
     rebuild_masks();
 }
 
@@ -194,6 +195,15 @@ void input_update(void) {
             s |= remap_logical_bits[i];
     }
     current_state = s;
+}
+
+void input_dispatch_button(FrogButton btn, void (*handler)(void)) {
+    uint32_t saved_current = current_state, saved_previous = prev_state;
+    current_state = 1u << btn;
+    prev_state = 0;
+    handler();
+    current_state = saved_current;
+    prev_state = saved_previous;
 }
 
 bool input_is_pressed(FrogButton btn) {

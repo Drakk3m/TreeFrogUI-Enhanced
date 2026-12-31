@@ -4,6 +4,7 @@
 #include "game_metadata_identity.h"
 #include "common/json_string.h"
 
+#include <dirent.h>
 #include <stdio.h>
 #include <stdlib.h>
 
@@ -33,6 +34,7 @@ struct GameMetadataIndex {
 
 typedef struct {
     char path[PATH_CAP], method[32], digest[65];
+    bool studio;
 } MetadataIdentity;
 
 static bool json_literal(Json *json, const char *value) {
@@ -114,9 +116,25 @@ static bool parse_identity(Json *json, MetadataIdentity *id) {
         } else if (!strcmp(key, "digest")) {
             if ((seen & 2) || !string(json, id->digest, sizeof id->digest)) return false;
             seen |= 2;
+        } else if (!strcmp(key, "algorithm")) {
+            char algorithm[16];
+            if ((seen & 4) || !string(json, algorithm, sizeof algorithm) ||
+                strcmp(algorithm, "sha256")) return false;
+            seen |= 4;
+        } else if (!strcmp(key, "content_hash")) {
+            if (seen & 8) return false;
+            id->digest[0] = 0;
+            if (!json_literal(json, "null") &&
+                (!string(json, id->digest, sizeof id->digest) || !id->digest[0])) return false;
+            seen |= 8;
         } else if (!json_skip(json, 0)) return false;
-        if (take(json, '}')) return seen == 3 &&
-            strlen(id->digest) == 64 && strspn(id->digest, "0123456789abcdef") == 64;
+        if (take(json, '}')) {
+            id->studio = seen == 12;
+            if (id->studio) strcpy(id->method, "sha256-full-v1");
+            return (seen == 3 || id->studio) &&
+                ((id->studio && !id->digest[0]) ||
+                 (strlen(id->digest) == 64 && strspn(id->digest, "0123456789abcdef") == 64));
+        }
     } while (take(json, ','));
     return false;
 }
@@ -138,9 +156,27 @@ static void add_provider(char *providers, size_t cap, const char *source) {
 }
 
 static bool metadata_field(Json *json, char *out, size_t cap,
-                           char *providers, size_t providers_cap, bool multiline) {
+                           char *providers, size_t providers_cap, bool multiline, bool players) {
     char provider[321] = "";
     if (json_literal(json, "null")) return true;
+    ws(json);
+    if (json->p == json->end) return false;
+    if (*json->p == '"') {
+        if (!string(json, out, cap)) return false;
+        for (char *p = out; *p; p++)
+            if ((unsigned char)*p < 0x20 && (!multiline || *p != '\n')) *p = ' ';
+        return true;
+    }
+    if (players && digit(*json->p)) {
+        const unsigned char *start = json->p;
+        if (!json_number(json)) return false;
+        size_t len = json->p - start;
+        if (len >= cap) return false;
+        for (size_t i = 0; i < len; i++) if (!digit(start[i])) return false;
+        memcpy(out, start, len);
+        out[len] = 0;
+        return true;
+    }
     if (!take(json, '{')) return false;
     if (take(json, '}')) return true;
     unsigned seen = 0;
@@ -195,7 +231,7 @@ static bool parse_metadata(Json *json, GameMetadata *out) {
         } else {
             if ((seen & (1u << i)) ||
                 !metadata_field(json, (char *)out + fields[i].offset, fields[i].cap,
-                                out->provider, sizeof out->provider, !strcmp(key, "description")))
+                                out->provider, sizeof out->provider, !strcmp(key, "description"), !strcmp(key, "players")))
                 return false;
             seen |= 1u << i;
         }
@@ -207,6 +243,7 @@ static bool parse_metadata(Json *json, GameMetadata *out) {
 static bool parse_record(const unsigned char *data, size_t size, MetadataIdentity *id,
                          GameMetadata *out) {
     Json json = {data, data + size};
+    char provider[96] = "";
     if (!take(&json, '{')) return false;
     unsigned seen = 0;
     do {
@@ -224,8 +261,22 @@ static bool parse_record(const unsigned char *data, size_t size, MetadataIdentit
             if ((seen & 4) || json.p == json.end || *json.p != '{' ||
                 !(out ? parse_metadata(&json, out) : json_skip(&json, 0))) return false;
             seen |= 4;
+        } else if (out && !strcmp(key, "source") && take(&json, '{')) {
+            if (!take(&json, '}')) {
+                do {
+                    char member[64];
+                    if (!json_key(&json, member, sizeof member)) return false;
+                    if (!strcmp(member, "provider")) {
+                        if (!json_literal(&json, "null") &&
+                            !string(&json, provider, sizeof provider)) return false;
+                    } else if (!json_skip(&json, 0)) return false;
+                } while (take(&json, ','));
+                if (!take(&json, '}')) return false;
+            }
         } else if (!json_skip(&json, 0)) return false;
         if (take(&json, '}')) {
+            if (out && !strpbrk(provider, "\r\n\t\b\f"))
+                add_provider(out->provider, sizeof out->provider, provider);
             ws(&json);
             return seen == 7 && json.p == json.end;
         }
@@ -446,26 +497,78 @@ static bool read_entry(GameMetadataCache *cache, const MetadataEntry *entry,
            parse_record(cache->record, entry->size, id, out);
 }
 
-static bool select_record(GameMetadataCache *cache, const char *relative,
+/* Studio emits null when it has only a sampled content identity. In that
+ * case accept a direct platform child only if its name is unambiguous across
+ * the present CubeGM and TreeFrogUI aliases. This lookup runs on the worker. */
+static bool unique_studio_name(const char *root, const char *relative, const char *name) {
+    const char *platform = !strncmp(relative, "roms/", 5) ? relative + 5 : relative;
+    if (strchr(platform, '/') + 1 != name) return false;
+    char canonical[64];
+    if (!metadata_platform(relative, canonical)) return false;
+    const char *prefixes[] = {"", "roms/"};
+    for (size_t layout = 0; layout < 2; layout++) {
+        char base[PATH_CAP];
+        int length = snprintf(base, sizeof base, "%s/%s", root, prefixes[layout]);
+        if (length < 0 || (size_t)length >= sizeof base) return false;
+        DIR *dir = opendir(base);
+        if (!dir && (errno == ENOENT || errno == ENOTDIR)) continue;
+        if (!dir) return false;
+        bool safe = true;
+        unsigned visited = 0;
+        struct dirent *entry;
+        while ((entry = readdir(dir))) {
+            if (++visited > 4096) { safe = false; break; }
+            char candidate[PATH_CAP], id[64];
+            length = snprintf(candidate, sizeof candidate, "%s%s/%s",
+                              prefixes[layout], entry->d_name, name);
+            if (length < 0 || (size_t)length >= sizeof candidate ||
+                !strcmp(candidate, relative) || !safe_relative(candidate) ||
+                !metadata_platform(candidate, id) || strcmp(id, canonical)) continue;
+            char absolute[PATH_CAP];
+            length = snprintf(absolute, sizeof absolute, "%s/%s", root, candidate);
+            struct stat stamp;
+            if (length < 0 || (size_t)length >= sizeof absolute ||
+                lstat(absolute, &stamp) == 0 || (errno != ENOENT && errno != ENOTDIR)) {
+                safe = false;
+                break;
+            }
+        }
+        closedir(dir);
+        if (!safe) return false;
+    }
+    return true;
+}
+
+static bool select_record(GameMetadataCache *cache, const char *root, const char *relative,
                           const char *rom, GameMetadata *out) {
-    uint64_t hash = path_hash(relative);
-    size_t low = 0, high = cache->count;
-    while (low < high) {
-        size_t mid = low + (high - low) / 2;
-        if (cache->entries[mid].path_hash < hash) low = mid + 1;
-        else high = mid;
+    const char *folder_end = strchr(relative, '/');
+    if (!folder_end) return false;
+    const char *basename = strrchr(relative, '/') + 1;
+    const char *keys[] = {relative, basename};
+    for (size_t key = 0; key < 2; key++) {
+        uint64_t hash = path_hash(keys[key]);
+        size_t low = 0, high = cache->count;
+        while (low < high) {
+            size_t mid = low + (high - low) / 2;
+            if (cache->entries[mid].path_hash < hash) low = mid + 1;
+            else high = mid;
+        }
+        const MetadataEntry *match = NULL;
+        MetadataIdentity id;
+        for (size_t i = low; i < cache->count && cache->entries[i].path_hash == hash; i++) {
+            const MetadataEntry *entry = &cache->entries[i];
+            if (!read_entry(cache, entry, &id, NULL)) return false;
+            if (strcmp(id.path, keys[key]) || id.studio != (key == 1)) continue;
+            if (match) return false;
+            match = entry;
+        }
+        if (!match) continue;
+        if (!read_entry(cache, match, &id, out)) return false;
+        if (id.studio && !id.digest[0])
+            return unique_studio_name(root, relative, basename);
+        return metadata_identity(rom, id.method, id.digest);
     }
-    const MetadataEntry *match = NULL;
-    MetadataIdentity id;
-    for (size_t i = low; i < cache->count && cache->entries[i].path_hash == hash; i++) {
-        const MetadataEntry *entry = &cache->entries[i];
-        if (!read_entry(cache, entry, &id, NULL)) return false;
-        if (strcmp(id.path, relative)) continue;
-        if (match) return false;
-        match = entry;
-    }
-    return match && read_entry(cache, match, &id, out) &&
-           !strcmp(id.path, relative) && metadata_identity(rom, id.method, id.digest);
+    return false;
 }
 
 bool game_metadata_lookup(GameMetadataCache **handle, const char *root,
@@ -499,7 +602,7 @@ bool game_metadata_lookup(GameMetadataCache **handle, const char *root,
         if (cache->last_valid) *out = cache->last_metadata;
         return cache->last_valid;
     }
-    cache->last_valid = select_record(cache, relative, absolute, out) &&
+    cache->last_valid = select_record(cache, root, relative, absolute, out) &&
         lstat(path, &after) == 0 && metadata_same_file(&stamp, &after) &&
         lstat(absolute, &after) == 0 && metadata_same_file(&rom_stamp, &after);
     snprintf(cache->last_rom, sizeof cache->last_rom, "%s", relative);

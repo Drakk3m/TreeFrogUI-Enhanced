@@ -3,6 +3,7 @@
 
 #include "theme.h"
 #include "render_theme.h"
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -110,6 +111,9 @@ void render_rounded_rect_alpha(uint16_t *framebuffer, int x, int y, int width,
 void render_battery(uint16_t *framebuffer, int pct);
 /* Battery variant for coloured bars whose background/foreground differ from
  * the normal theme header. */
+void render_battery_at(uint16_t *framebuffer, int pct, uint16_t bg_color,
+                       uint16_t accent_color, int x, int y, int bw, int bh,
+                       bool compact);
 void render_battery_colors(uint16_t *framebuffer, int pct, uint16_t bg_color,
                            uint16_t accent_color);
 

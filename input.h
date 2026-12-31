@@ -41,6 +41,7 @@ void input_deinit(void);
 
 /* Call once per frame before reading button state. */
 void input_update(void);
+void input_dispatch_button(FrogButton btn, void (*handler)(void));
 
 /* Current state (updated by input_update). */
 bool input_is_pressed(FrogButton btn);

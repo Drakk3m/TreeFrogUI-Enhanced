@@ -1238,17 +1238,16 @@ static void test_ra_home(const char *root) {
     assert(ra_trophy_icon.pixels && ra_trophy_icon.alpha[0] == 0);
     for (int i = 0; i < 4; i++) render_ra_home(frame);
     size_t painted = 0;
-    bool left_pill = false, right_pill = false, central_gap_clear = true;
+    bool avatar_painted = false;
     for (int y = 0; y < 480; y++)
         for (int x = 0; x < 640; x++)
             if (frame[y * 640 + x]) {
-                assert(y >= 39 && y < 97);
-                if (x < 120) left_pill = true;
-                if (x >= 310) right_pill = true;
-                if (x >= 120 && x < 310) central_gap_clear = false;
+                assert(y >= 17 && y < 46);
+                assert(x >= 338 && x < 572);
+                if (x < 365) avatar_painted = true;
                 painted++;
             }
-    assert(painted > 0 && left_pill && right_pill && central_gap_clear);
+    assert(painted > 0 && avatar_painted);
     free(frame);
     load_ra_home(directory);
     assert(!ra_home_profile_valid && !ra_avatar_icon.pixels);
@@ -1537,21 +1536,18 @@ static void test_enhanced_collections(const char *root) {
     measure_allocations = true;
     prepare_enhanced_library(false);
     prepare_details_metrics();
-    prepare_enhanced_recents();
     measure_allocations = false;
     printf("P9 cold preparation: %lld ms; %zu bytes requested by wrapped malloc; "
-           "largest %zu bytes; selected screenshot %zu bytes\n",
-           monotonic_ms() - preparation_started, allocation_bytes, largest_allocation,
-           (size_t)enhanced_recents_screenshot.width * enhanced_recents_screenshot.height * 2);
-    assert(enhanced_recents_screenshot.width == 320 && enhanced_recents_screenshot.height == 240);
+           "largest %zu bytes\n",
+           monotonic_ms() - preparation_started, allocation_bytes, largest_allocation);
+    assert(coverflow_collection == 2 && coverflow_target == 0);
     press(FROG_BTN_X);
     assert(enhanced_details_view());
     press(FROG_BTN_B);
     assert(enhanced_recents_view() && selected_index == 0);
     press(FROG_BTN_RIGHT);
     prepare_enhanced_library(false);
-    prepare_enhanced_recents();
-    assert(selected_index == 1 && !enhanced_recents_screenshot.data);
+    assert(selected_index == 1 && coverflow_target == 1);
     press(FROG_BTN_RIGHT);
     assert(selected_index == 1);
     assert(unlink(capture) == 0);
@@ -1561,12 +1557,15 @@ static void test_enhanced_collections(const char *root) {
     write_cover_bmp(capture, 641, 480);
     assert(!load_bounded_screenshot_thumbnail(first, &screen));
     press(FROG_BTN_B);
-    prepare_enhanced_recents();
-    assert(enhanced_home_view() && !enhanced_recents_screenshot.data);
+    assert(enhanced_home_view());
     puts("PASS P9 cross-platform collections, metadata, favorite removal, history, screenshots and Details");
 }
 
 static void test_portable_details(const char *root) {
+    assert(!details_valid_timestamp((time_t)-1));
+    assert(!details_valid_timestamp((time_t)0));
+    assert(!details_valid_timestamp((time_t)12000));
+    assert(details_valid_timestamp((time_t)1785000000));
     snprintf(test_metadata_root, sizeof test_metadata_root, "%s", root);
     char path[MAX_PATH_LEN];
     const char *dirs[] = {"roms", "roms/nes", "cubegm", "cubegm/enhanced", "cubegm/enhanced/metadata"};
@@ -1582,12 +1581,12 @@ static void test_portable_details(const char *root) {
     FILE *doc = fopen(path, "wb");
     assert(doc);
     fputs("{\"schema_version\":1,\"platform\":\"FC\",\"games\":[{"
-          "\"rom\":\"roms/nes/First.nes\",\"identity\":{\"method\":\"sha256-full-v1\","
-          "\"digest\":\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\"},"
-          "\"metadata\":{\"original_title\":{\"value\":\"Portable title\",\"source\":\"LaunchBox\"},"
-          "\"description\":{\"source\":\"LaunchBox\",\"value\":\"", doc);
+          "\"rom\":\"First.nes\",\"identity\":{\"algorithm\":\"sha256\","
+          "\"content_hash\":\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\"},"
+          "\"source\":{\"provider\":\"LaunchBox\"},"
+          "\"metadata\":{\"original_title\":\"Portable title\",\"players\":2,\"description\":\"", doc);
     for (int i = 0; i < 50; i++) fputs("A readable line of description.\\n", doc);
-    fputs("\"}}}]}", doc);
+    fputs("\"}}]}", doc);
     assert(fclose(doc) == 0);
 
     snprintf(g_roms_path, sizeof g_roms_path, "%s/roms", root);
@@ -1603,6 +1602,31 @@ static void test_portable_details(const char *root) {
         usleep(2000);
     }
     assert(strcmp(details_metadata.original_title, "Portable title") == 0);
+    assert(!strcmp(details_metadata.players, "2"));
+    assert(!strcmp(details_metadata.provider, "LaunchBox"));
+    bool saved_profile = ra_home_profile_valid, saved_achievements = details_achievements_valid;
+    ra_home_profile_valid = details_achievements_valid = true;
+    ContextAction actions[8];
+    int maximum = context_actions(actions);
+    assert(maximum == 7 && enhanced_context_height(maximum, false) < SCREEN_HEIGHT - 2 * enh_y(43));
+    assert(actions[maximum - 1].button == FROG_BTN_B);
+    ra_home_profile_valid = saved_profile;
+    details_achievements_valid = saved_achievements;
+
+    int saved_r2 = input_get_raw_bit(FROG_BTN_R2);
+    input_set_raw_bit(FROG_BTN_R2, 9);
+    press(FROG_BTN_R2);
+    assert(context_open && enhanced_details_view());
+    press(FROG_BTN_RIGHT);
+    press(FROG_BTN_L2);
+    press(FROG_BTN_START);
+    assert(context_open && enhanced_details_view() && selected_index == 0);
+    press(FROG_BTN_DOWN);
+    assert(context_index == 1 && details_info_scroll == 0);
+    press(FROG_BTN_B);
+    assert(!context_open && enhanced_details_view() && selected_index == 0);
+    input_set_raw_bit(FROG_BTN_R2, saved_r2);
+
     uint16_t *frame = calloc((size_t)SCREEN_WIDTH * SCREEN_HEIGHT, sizeof *frame);
     assert(frame);
     render_details_information(frame, selected_index, HEADER_HEIGHT + UI_S(20));

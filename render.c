@@ -167,29 +167,19 @@ void render_text_pillbox(uint16_t *framebuffer, int x, int y, const char *text,
                  text_color, is_bold);
 }
 
-void render_battery_colors(uint16_t *framebuffer, int pct, uint16_t bg_color,
-                           uint16_t accent_color) {
-  if (!framebuffer || pct < 0)
+void render_battery_at(uint16_t *framebuffer, int pct, uint16_t bg_color,
+                       uint16_t accent_color, int x, int y, int bw, int bh,
+                       bool compact) {
+  if (!framebuffer || pct < 0 || bw < 6 || bh < 6)
     return;
   if (pct > 100)
     pct = 100;
   extern int frogui_battery_charging(void);
   extern int frogui_battery_color_mode(void);
   int charging = frogui_battery_charging();
-
-  /* Same battery glyph in both modes. "Battery Colour Mode" just changes the
-   * fill colour to a level band: green 70-100, blue 30-70, red 0-30 (charging
-   * = green). Normal mode: accent fill, red under 15%. */
   int color_mode = frogui_battery_color_mode();
-
-  /* NextUI-style: rounded body + a little terminal nub, fill proportional. */
-  int compact = frogui_prominimal_style_active();
-  int bw = UI_S(compact ? 18 : 26), bh = UI_S(compact ? 10 : 13); /* body */
-  int nub_w = UI_S(compact ? 2 : 3), nub_h = bh / 2;
-  int pad = UI_S(2);
-  int x = SCREEN_WIDTH - PADDING - bw - nub_w;
-  int y = 10; /* header baseline area */
-
+  int nub_w = compact ? 2 : 3, nub_h = bh / 2;
+  int pad = 2;
   uint16_t outline = accent_color;
   uint16_t green = 0x2FE6; /* charging fill */
   uint16_t fillcol;
@@ -237,6 +227,15 @@ void render_battery_colors(uint16_t *framebuffer, int pct, uint16_t bg_color,
       (void)w;
     }
   }
+}
+
+void render_battery_colors(uint16_t *framebuffer, int pct, uint16_t bg_color,
+                           uint16_t accent_color) {
+  bool compact = frogui_prominimal_style_active();
+  int bw = UI_S(compact ? 18 : 26), bh = UI_S(compact ? 10 : 13);
+  render_battery_at(framebuffer, pct, bg_color, accent_color,
+                    SCREEN_WIDTH - PADDING - bw - UI_S(compact ? 2 : 3),
+                    10, bw, bh, compact);
 }
 
 void render_battery(uint16_t *framebuffer, int pct) {
@@ -819,7 +818,7 @@ int load_bounded_screenshot_image(const char *path, Thumbnail *thumb) {
 // static RGB565 buffer (aspect-preserving, capped at 250x250). Alpha is kept
 // in a side buffer and composited per-pixel at render time, so transparent
 // boxart shows whatever is actually behind it (theme/background image).
-static int load_image_thumbnail(const char *path, Thumbnail *thumb, bool bounded, bool png_only) {
+static int load_image_thumbnail(const char *path, Thumbnail *thumb, bool bounded, bool png_only, bool crop_cover) {
   int w, h, ch;
   unsigned char *img = bounded ? load_bounded_image(path, &w, &h, png_only)
                                : stbi_load(path, &w, &h, &ch, 4);
@@ -830,6 +829,27 @@ static int load_image_thumbnail(const char *path, Thumbnail *thumb, bool bounded
     return 0;
   }
 
+  int stride = w, left = 0, top = 0;
+  if (crop_cover) {
+    int right = 0, bottom = 0;
+    left = w;
+    top = h;
+    for (int y = 0; y < h; y++) {
+      for (int x = 0; x < w; x++) {
+        if (!img[(y * w + x) * 4 + 3]) continue;
+        if (x < left) left = x;
+        if (x >= right) right = x + 1;
+        if (y < top) top = y;
+        if (y >= bottom) bottom = y + 1;
+      }
+    }
+    if (left >= right || top >= bottom) {
+      stbi_image_free(img);
+      return 0;
+    }
+    w = right - left;
+    h = bottom - top;
+  }
   int dw = w, dh = h;
   if (dw > THUMB_BUF_W) {
     dh = dh * THUMB_BUF_W / dw;
@@ -848,7 +868,24 @@ static int load_image_thumbnail(const char *path, Thumbnail *thumb, bool bounded
     int sy = y * h / dh;
     for (int x = 0; x < dw; x++) {
       int sx = x * w / dw;
-      const unsigned char *p = img + (sy * w + sx) * 4;
+      const unsigned char *p = img + ((sy + top) * stride + sx + left) * 4;
+      if (crop_cover && (dw != w || dh != h)) {
+        int end_x = (x + 1) * w / dw, end_y = (y + 1) * h / dh;
+        unsigned red = 0, green = 0, blue = 0, alpha = 0;
+        for (int row = sy; row < end_y; row++) {
+          for (int col = sx; col < end_x; col++) {
+            const unsigned char *sample = img + ((row + top) * stride + col + left) * 4;
+            alpha += sample[3];
+            red += sample[0] * sample[3];
+            green += sample[1] * sample[3];
+            blue += sample[2] * sample[3];
+          }
+        }
+        thumbnail_alpha[y * dw + x] = alpha / ((end_x - sx) * (end_y - sy));
+        thumbnail_buffer[y * dw + x] = alpha
+          ? rgb24_to_rgb565(red / alpha, green / alpha, blue / alpha) : 0;
+        continue;
+      }
       thumbnail_buffer[y * dw + x] = rgb24_to_rgb565(p[0], p[1], p[2]);
       thumbnail_alpha[y * dw + x] = p[3];
     }
@@ -863,7 +900,7 @@ static int load_image_thumbnail(const char *path, Thumbnail *thumb, bool bounded
 }
 
 int load_bounded_png_thumbnail(const char *path, Thumbnail *thumb) {
-  return load_image_thumbnail(path, thumb, true, true);
+  return load_image_thumbnail(path, thumb, true, true, false);
 }
 
 static int load_raw_rgb565_mode(const char *path, Thumbnail *thumb, bool bounded);
@@ -881,7 +918,7 @@ static int load_thumbnail_mode(const char *base_path, Thumbnail *thumb, bool bou
   static const char *exts[] = {".png", ".jpg", ".jpeg", ".bmp", NULL};
   for (int i = 0; exts[i]; i++) {
     snprintf(p, sizeof p, "%s%s", base_path, exts[i]);
-    if ((bounded || access(p, F_OK) == 0) && load_image_thumbnail(p, thumb, bounded, false))
+    if ((bounded || access(p, F_OK) == 0) && load_image_thumbnail(p, thumb, bounded, false, bounded))
       return 1;
   }
   snprintf(p, sizeof p, "%s.rgb565", base_path);
